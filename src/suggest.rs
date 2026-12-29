@@ -433,19 +433,21 @@ impl PopupWire {
     }
 
     /// Points the highlight at `next` in the shown list and reports a change of option to `on_item_highlighted`.
-    fn set_active_at(&self, mut s: StateAccess<'_>, next: Option<usize>, from: HighlightFrom) {
-        let (changed, abs) = {
+    /// Returns whether `active` or `reported` changed.
+    fn set_active_at(&self, mut s: StateAccess<'_>, next: Option<usize>, from: HighlightFrom) -> bool {
+        let (state_changed, report_changed, abs) = {
             let state = (self.state)(s.reborrow());
             let abs = next.and_then(|at| self.shown(state).get(at).copied());
+            let active_changed = state.active != next;
             state.active = next;
             state.pointer_active = next.is_some() && from == HighlightFrom::Pointer;
-            let changed = state.reported != abs;
-            if changed {
+            let report_changed = state.reported != abs;
+            if report_changed {
                 state.reported = abs;
             }
-            (changed, abs)
+            (active_changed || report_changed, report_changed, abs)
         };
-        if changed && let Some(cb) = &self.on_highlight {
+        if report_changed && let Some(cb) = &self.on_highlight {
             let id = abs.map(|i| self.items[i].id.clone());
             cb(s.reborrow(), id.as_deref());
         }
@@ -456,6 +458,7 @@ impl PopupWire {
                 HighlightFrom::Pointer => {}
             }
         }
+        state_changed
     }
 
     /// Opens at `next` and asks for its row to be scrolled into view.
@@ -637,11 +640,15 @@ impl PopupWire {
         if self.highlight_on_hover {
             let (hover, moved) = (self.clone(), self.clone());
             e = e
-                .on_hover_handler(TxHandler::from_erased(move |mut s, _| {
-                    hover.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer)
+                .on_hover_handler(TxHandler::from_erased(move |mut s, tx| {
+                    if !hover.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer) {
+                        tx.live_only();
+                    }
                 }))
-                .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, _| {
-                    moved.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer);
+                .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _, tx| {
+                    if !moved.set_active_at(s.reborrow(), Some(pos), HighlightFrom::Pointer) {
+                        tx.live_only();
+                    }
                 }));
         }
         if item.disabled { e } else { e.on_press(TxHandler::from_erased(move |s, tx| (press.choose)(s, idx, tx))) }
@@ -869,16 +876,20 @@ impl PopupWire {
         let leave = self.clone();
         let mut popup =
             col().py(6.0).radius(8.0).fill(fill).min_w(width).preserve_focus_on_press(true).on_hover_change_handler(
-                BoolHandler::from_erased(move |mut s, inside, _| {
+                BoolHandler::from_erased(move |mut s, inside, tx| {
                     if !inside {
                         let clear = {
                             let state = (leave.state)(s.reborrow());
                             !leave.keep_highlight && state.pointer_active
                         };
                         if clear {
-                            leave.set_active_at(s.reborrow(), None, HighlightFrom::Pointer);
+                            if !leave.set_active_at(s.reborrow(), None, HighlightFrom::Pointer) {
+                                tx.live_only();
+                            }
+                            return;
                         }
                     }
+                    tx.live_only();
                 }),
             );
         popup = match max_height {

@@ -1,5 +1,6 @@
 //! Folder listing, file view, file controls and finder.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -85,17 +86,6 @@ pub struct AlternateAction {
     pub next: FileViewKind,
 }
 
-/// What the file view shows for one path.
-pub struct FileView {
-    pub data: Option<FileData>,
-    pub kind: Option<FileKind>,
-    pub size: u64,
-    pub large_text: bool,
-    pub preview: Option<ArtifactsPreview>,
-    pub view: Option<FileViewKind>,
-    pub alternate: Option<AlternateAction>,
-}
-
 /// A file can be downloaded from its raw URL, or as its text. Binary text is empty, so not then.
 pub fn can_download(file: &FileData) -> bool {
     file.url.is_some() || !file.is_binary
@@ -132,29 +122,38 @@ pub fn displayed_file_path(state: &ArtifactsState, data: &ArtifactsData) -> Opti
     repo_state.readme_path
 }
 
-/// Matches previews, size limits and the visible view for `path`.
-pub fn file_view(
+/// Borrowed view of the open file, avoiding cloning large `FileData` when its path already matches.
+pub(crate) struct FileViewRef<'a> {
+    pub(crate) data: Option<Cow<'a, FileData>>,
+    pub(crate) kind: Option<FileKind>,
+    pub(crate) size: u64,
+    pub(crate) large_text: bool,
+    pub(crate) preview: Option<ArtifactsPreview>,
+    pub(crate) view: Option<FileViewKind>,
+    pub(crate) alternate: Option<AlternateAction>,
+}
+
+pub(crate) fn file_view_ref<'a>(
     state: &ArtifactsState,
-    data: &ArtifactsData,
+    data: &'a ArtifactsData,
     options: &ArtifactsOptions,
     path: Option<&str>,
     labels: &Labels,
-) -> FileView {
+) -> FileViewRef<'a> {
     let loaded = data.file.data.as_ref();
-    let file = match (path, loaded) {
+    let file: Option<Cow<'a, FileData>> = match (path, loaded) {
+        (Some(path), Some(loaded)) if loaded.path == path => Some(Cow::Borrowed(loaded)),
         (Some(path), Some(loaded)) => {
             let mut file = loaded.clone();
-            if file.path != path {
-                file.path = path.to_owned();
-            }
-            Some(file)
+            file.path = path.to_owned();
+            Some(Cow::Owned(file))
         }
         _ => None,
     };
     let size = loaded.map(file_byte_size).unwrap_or(0);
-    let kind = file.as_ref().map(|file| if file.is_binary { FileKind::Binary } else { FileKind::Text });
+    let kind = file.as_deref().map(|file| if file.is_binary { FileKind::Binary } else { FileKind::Text });
     let large_text = kind == Some(FileKind::Text) && size > MAX_PREVIEW_BYTES;
-    let preview = file.as_ref().and_then(|file| {
+    let preview = file.as_deref().and_then(|file| {
         let found = find_preview_for_file(&options.previews, file).cloned()?;
         if large_text && size > preview_byte_limit(Some(&found)) { None } else { Some(found) }
     });
@@ -179,7 +178,7 @@ pub fn file_view(
         }),
         _ => None,
     };
-    FileView { data: file, kind, size, large_text, preview, view, alternate }
+    FileViewRef { data: file, kind, size, large_text, preview, view, alternate }
 }
 
 /// The morph key the path bar uses for the finder.
@@ -288,15 +287,64 @@ impl<'a, S: 'static> Ctx<'a, S> {
         TxHandler::new(move |s: &mut S, _: &mut Tx| access(s).refresh())
     }
 
-    fn link_handler(&self, location: &ResolvedLocation) -> LinkHandler {
+    fn link_targets(&self, location: &ResolvedLocation) -> (LinkHandler, Option<MarkdownHref>) {
+        let tree: Rc<Option<Vec<TreeEntry>>> = Rc::new(self.data.tree.data.clone());
+        let paths: Rc<Option<Vec<String>>> = Rc::new(self.data.paths.data.clone());
+        let href = if self.options.get_href.is_some() {
+            let options = self.options.clone();
+            let namespace = location.namespace.clone();
+            let repo = location.repo.clone();
+            let git_ref = location.git_ref.clone();
+            let folder = location.path.clone();
+            let tree = Rc::clone(&tree);
+            let paths = Rc::clone(&paths);
+            Some(Rc::new(move |id: &str| {
+                let target = id.trim_end_matches('/').to_owned();
+                let known = if parent_path(&target) == folder {
+                    tree.as_ref()
+                        .as_ref()
+                        .and_then(|entries| entries.iter().find(|entry| entry.name == base_name(&target)))
+                        .map(|entry| entry.kind == TreeEntryType::Tree)
+                } else {
+                    None
+                };
+                let directory = id.ends_with('/')
+                    || known.unwrap_or_else(|| {
+                        paths
+                            .as_ref()
+                            .as_ref()
+                            .is_some_and(|paths| paths.iter().any(|path| path.starts_with(&format!("{target}/"))))
+                    });
+                let next = if directory {
+                    RepoLocation {
+                        namespace: namespace.clone(),
+                        repo: repo.clone(),
+                        git_ref: git_ref.clone(),
+                        tab: Tab::Files,
+                        path: target,
+                        ..RepoLocation::default()
+                    }
+                } else {
+                    RepoLocation {
+                        namespace: namespace.clone(),
+                        repo: repo.clone(),
+                        git_ref: git_ref.clone(),
+                        tab: Tab::Files,
+                        file: Some(target),
+                        ..RepoLocation::default()
+                    }
+                };
+                href_for(&options, Some(&Location::Repo(next)))
+            }) as MarkdownHref)
+        } else {
+            None
+        };
         let access = Rc::clone(&self.access);
         let namespace = location.namespace.clone();
         let repo = location.repo.clone();
         let git_ref = location.git_ref.clone();
         let folder = location.path.clone();
-        let tree = self.data.tree.data.clone();
-        let paths = self.data.paths.data.clone();
-        LinkHandler::new(move |s: &mut S, id: &str, tx: &mut Tx| {
+        let handler = LinkHandler::new(move |s: &mut S, id: &str, tx: &mut Tx| {
             if is_external(id) {
                 let _ = tx.open_url(id);
                 return;
@@ -304,6 +352,7 @@ impl<'a, S: 'static> Ctx<'a, S> {
             let target = id.trim_end_matches('/').to_owned();
             let known = if parent_path(&target) == folder {
                 tree.as_ref()
+                    .as_ref()
                     .and_then(|entries| entries.iter().find(|entry| entry.name == base_name(&target)))
                     .map(|entry| entry.kind == TreeEntryType::Tree)
             } else {
@@ -311,7 +360,10 @@ impl<'a, S: 'static> Ctx<'a, S> {
             };
             let directory = id.ends_with('/')
                 || known.unwrap_or_else(|| {
-                    paths.as_ref().is_some_and(|paths| paths.iter().any(|path| path.starts_with(&format!("{target}/"))))
+                    paths
+                        .as_ref()
+                        .as_ref()
+                        .is_some_and(|paths| paths.iter().any(|path| path.starts_with(&format!("{target}/"))))
                 });
             let next = if directory {
                 RepoLocation {
@@ -338,52 +390,8 @@ impl<'a, S: 'static> Ctx<'a, S> {
                 state.navigate(Some(Location::Repo(next)));
                 state.arrival_ring = ring;
             });
-        })
-    }
-
-    fn link_href(&self, location: &ResolvedLocation) -> Option<MarkdownHref> {
-        self.options.get_href.as_ref()?;
-        let options = self.options.clone();
-        let namespace = location.namespace.clone();
-        let repo = location.repo.clone();
-        let git_ref = location.git_ref.clone();
-        let folder = location.path.clone();
-        let tree = self.data.tree.data.clone();
-        let paths = self.data.paths.data.clone();
-        Some(Rc::new(move |id: &str| {
-            let target = id.trim_end_matches('/').to_owned();
-            let known = if parent_path(&target) == folder {
-                tree.as_ref()
-                    .and_then(|entries| entries.iter().find(|entry| entry.name == base_name(&target)))
-                    .map(|entry| entry.kind == TreeEntryType::Tree)
-            } else {
-                None
-            };
-            let directory = id.ends_with('/')
-                || known.unwrap_or_else(|| {
-                    paths.as_ref().is_some_and(|paths| paths.iter().any(|path| path.starts_with(&format!("{target}/"))))
-                });
-            let next = if directory {
-                RepoLocation {
-                    namespace: namespace.clone(),
-                    repo: repo.clone(),
-                    git_ref: git_ref.clone(),
-                    tab: Tab::Files,
-                    path: target,
-                    ..RepoLocation::default()
-                }
-            } else {
-                RepoLocation {
-                    namespace: namespace.clone(),
-                    repo: repo.clone(),
-                    git_ref: git_ref.clone(),
-                    tab: Tab::Files,
-                    file: Some(target),
-                    ..RepoLocation::default()
-                }
-            };
-            href_for(&options, Some(&Location::Repo(next)))
-        }))
+        });
+        (handler, href)
     }
 }
 
@@ -651,17 +659,18 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             return el();
         };
         let name = base_name(&path);
-        let view_state = file_view(ctx.state, ctx.data, ctx.options, Some(&path), ctx.labels);
+        let view_state = file_view_ref(ctx.state, ctx.data, ctx.options, Some(&path), ctx.labels);
         let resource = &ctx.data.file;
         let status = status_of(Some(resource), |_| false);
-        let data = view_state.data.clone();
-        let lines = match (&data, view_state.view) {
+        let data = view_state.data.as_deref();
+        let lines = match (data, view_state.view) {
             (Some(data), Some(FileViewKind::Code)) if !view_state.large_text => split_lines(&data.file.contents),
             _ => Vec::new(),
         };
+        let line_count = lines.len();
         let show_key = format!("{}\u{1f}{path}", location.git_ref);
         let show_all = ctx.state.show_all_lines.as_deref() == Some(show_key.as_str());
-        let truncated = lines.len() > MAX_LINES && !show_all;
+        let truncated = line_count > MAX_LINES && !show_all;
         let is_folder = !self.readme
             && data.is_none()
             && resource.error.as_ref().is_some_and(|error| {
@@ -689,7 +698,14 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             k,
         ) {
             parts.push(state);
-        } else if let Some(data) = &data {
+        } else if let Some(data) = data {
+            let mut shared_file: Option<Rc<FileData>> = None;
+            let mut share_file = || {
+                Rc::clone(shared_file.get_or_insert_with(|| match &view_state.data {
+                    Some(Cow::Owned(file)) => Rc::new(file.clone()),
+                    _ => Rc::new(data.clone()),
+                }))
+            };
             if let Some(banner) = stale_error(
                 Some(resource),
                 &ctx.labels.open_file_failed(&name),
@@ -740,7 +756,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         && let Some(download) = &ctx.on_download
                     {
                         let download = Rc::clone(download);
-                        let file = data.clone();
+                        let file = share_file();
                         let button = Button::icon_only(&icons::DOWNLOAD_SIMPLE, ctx.labels.download.clone())
                             .variant(ButtonVariant::Ghost)
                             .size(Size::Sm)
@@ -756,8 +772,16 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
             match view_state.view {
                 Some(FileViewKind::Preview) => {
                     if let Some(preview) = view_state.preview.as_ref() {
-                        let link = ctx.link_handler(&location);
-                        let link_href = ctx.link_href(&location);
+                        let (link, link_href) = ctx.link_targets(&location);
+                        let download_cb = if can_download(data) {
+                            ctx.on_download.as_ref().map(|download| {
+                                let download = Rc::clone(download);
+                                let file = share_file();
+                                TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
+                            })
+                        } else {
+                            None
+                        };
                         let mut slot = PreviewSlot::new(ctx.ui, Some(preview), data)
                             .size(view_state.size)
                             .labels(ctx.labels)
@@ -765,13 +789,13 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             .render_file_icon(ctx.options.render_file_icon.clone())
                             .render_diff(ctx.options.render_diff.clone())
                             .previews(ctx.options.previews.clone())
-                            .on_download(download_handler(&ctx.on_download, data));
+                            .on_download(download_cb);
                         if let Some(link_href) = link_href {
                             slot = slot.on_link_href(link_href);
                         }
                         if let Some(open) = &ctx.on_view_raw {
                             let open = Rc::clone(open);
-                            let file = data.clone();
+                            let file = share_file();
                             slot = slot.on_open(move |s: &mut S, tx: &mut Tx| open(s, &file, tx));
                         }
                         if view_state.kind == Some(FileKind::Text) {
@@ -804,7 +828,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                 }
                 Some(FileViewKind::Code) => {
                     let shown: Vec<String> =
-                        if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines.clone() };
+                        if truncated { lines.iter().take(MAX_LINES).cloned().collect() } else { lines };
                     let contents = if truncated { shown.join("\n") } else { data.file.contents.clone() };
                     let input = super::types::RenderCodeInput { path: path.clone(), contents, lines: shown, truncated };
                     let code = match &ctx.options.render_code {
@@ -829,7 +853,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         // The section is a fragment child; the footer sits below it.
                         parts.push(section);
                         let mut footer = footer_classes(row(), k).flex_wrap().items_center().gaps(4.0, 8.0).child(say(
-                            ctx.labels.showing_lines(MAX_LINES, lines.len()),
+                            ctx.labels.showing_lines(MAX_LINES, line_count),
                             XS,
                             k.text_subtle,
                         ));
@@ -838,7 +862,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                         let key = show_key.clone();
                         let focus = section_key.clone();
                         actions = actions.child(
-                            Button::new(ctx.labels.show_all_lines(lines.len()))
+                            Button::new(ctx.labels.show_all_lines(line_count))
                                 .size(Size::Sm)
                                 .on_press(move |s: &mut S, tx: &mut Tx| {
                                     access(s).show_all_lines = Some(key.clone());
@@ -850,7 +874,7 @@ impl<'a, S: 'static> ArtifactsFileView<'a, S> {
                             && let Some(download) = &ctx.on_download
                         {
                             let download = Rc::clone(download);
-                            let file = data.clone();
+                            let file = share_file();
                             actions = actions.child(
                                 Button::new(ctx.labels.download.clone())
                                     .variant(ButtonVariant::Ghost)
@@ -974,8 +998,8 @@ impl<'a, S: 'static> ArtifactsFileControls<'a, S> {
             return el();
         };
         let path = displayed_file_path(ctx.state, ctx.data);
-        let view_state = file_view(ctx.state, ctx.data, ctx.options, path.as_deref(), ctx.labels);
-        let file = view_state.data.as_ref();
+        let view_state = file_view_ref(ctx.state, ctx.data, ctx.options, path.as_deref(), ctx.labels);
+        let file = view_state.data.as_deref();
         let pending = if ctx.data.file.is_loading() {
             location.file.clone().or_else(|| path.clone()).filter(|file| !file.is_empty())
         } else {
@@ -1238,9 +1262,7 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let visible = all_matches.len().min(limit);
                 let keys: Rc<Vec<String>> =
                     Rc::new((0..visible).map(|i| match_row_key(&self.controls_key, i)).collect());
-                let match_list: Rc<Vec<String>> = Rc::new(all_matches);
                 let row_keys = Rc::clone(&keys);
-                let row_matches = Rc::clone(&match_list);
                 let row_total = visible;
                 let row_query = query_raw.clone();
                 let row_labels = ctx.labels.clone();
@@ -1255,8 +1277,8 @@ impl<'a, S: 'static> ArtifactsFinder<'a, S> {
                 let access = Rc::clone(&ctx.access);
                 let query_for_limit = query_raw.clone();
                 let matches = ArtifactsMatches::new(paths, &ctx.state.recent_files, query_raw.clone())
-                    .row(move |path| {
-                        let index = row_matches.iter().position(|item| item == path).unwrap_or(0);
+                    .precomputed_matches(all_matches)
+                    .row_indexed(move |index, path| {
                         finder_row(
                             path,
                             index,
@@ -1354,12 +1376,6 @@ fn section_title(k: &Theme, top: bool) -> El {
         .border_layout()
 }
 
-fn download_handler<S: 'static>(download: &Option<FileActionFn<S>>, file: &FileData) -> Option<TxHandler> {
-    let download = Rc::clone(download.as_ref().filter(|_| can_download(file))?);
-    let file = file.clone();
-    Some(TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &file, tx)))
-}
-
 fn files_skeleton(k: &Theme) -> El {
     ArtifactsSkeletonRows::new(6, |index| {
         let delay = index as f64 * 0.08;
@@ -1435,7 +1451,7 @@ fn readme_section<S: 'static>(
     let entry = repo_state.readme.as_ref()?;
     let readme_path = repo_state.readme_path.as_ref()?;
     let resource = &ctx.data.file;
-    let state = file_view(ctx.state, ctx.data, ctx.options, Some(readme_path), ctx.labels);
+    let state = file_view_ref(ctx.state, ctx.data, ctx.options, Some(readme_path), ctx.labels);
     if let Some(error) = resource.error.as_ref().filter(|_| state.data.is_none()) {
         return Some(
             ArtifactsErrorState::new()
@@ -1447,7 +1463,7 @@ fn readme_section<S: 'static>(
                 .build(k),
         );
     }
-    let Some(file) = state.data.as_ref() else {
+    let Some(file) = state.data.as_deref() else {
         let mut body = col()
             .w_full()
             .gap(8.0)
@@ -1469,12 +1485,22 @@ fn readme_section<S: 'static>(
     let body = if state.large_text && state.preview.is_none() {
         large_text_file(ctx, file, state.size, k)
     } else {
-        let link = ctx.link_handler(location);
-        let link_href = ctx.link_href(location);
+        let (link, link_href) = ctx.link_targets(location);
         let fallback = ArtifactsMarkdown::new(file.file.contents.clone(), file.path.clone())
             .plain(true)
             .labels(ctx.labels)
             .build(k);
+        let mut shared_file: Option<Rc<FileData>> = None;
+        let mut share_file = || Rc::clone(shared_file.get_or_insert_with(|| Rc::new(file.clone())));
+        let download_cb = if can_download(file) {
+            ctx.on_download.as_ref().map(|download| {
+                let download = Rc::clone(download);
+                let file = share_file();
+                TxHandler::new(move |s: &mut S, tx: &mut Tx| download(s, &file, tx))
+            })
+        } else {
+            None
+        };
         let mut slot = PreviewSlot::new(ctx.ui, state.preview.as_ref(), file)
             .size(state.size)
             .labels(ctx.labels)
@@ -1482,14 +1508,14 @@ fn readme_section<S: 'static>(
             .render_file_icon(ctx.options.render_file_icon.clone())
             .render_diff(ctx.options.render_diff.clone())
             .previews(ctx.options.previews.clone())
-            .on_download(download_handler(&ctx.on_download, file))
+            .on_download(download_cb)
             .fallback(fallback);
         if let Some(link_href) = link_href {
             slot = slot.on_link_href(link_href);
         }
         if let Some(open) = &ctx.on_view_raw {
             let open = Rc::clone(open);
-            let file = file.clone();
+            let file = share_file();
             slot = slot.on_open(move |s: &mut S, tx: &mut Tx| open(s, &file, tx));
         }
         slot.width(ctx.width).build(k, layer)

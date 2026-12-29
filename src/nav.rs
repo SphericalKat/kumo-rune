@@ -228,6 +228,8 @@ impl<'a> Tabs<'a> {
                 });
                 if let Some(target) = target.filter(|_| on && tx.focus_visible()) {
                     tx.scroll_to_instant(view_key.clone(), target, 0.0);
+                } else {
+                    tx.live_only();
                 }
             }));
             headless::TabItem::new(i.to_string(), tab.label).aria_disabled(tab.disabled).trigger(e)
@@ -1016,12 +1018,18 @@ fn controls(ctx: &PagerCtx, go: &Go, k: &Theme, layer: &mut Vec<El>) -> El {
             ctx.state.raised.iter().rposition(|n| n.as_deref() == Some(name)).map_or(base, |i| base + i as i16 + 1);
         let raise = |i: usize| {
             let (access, name) = (Rc::clone(&ctx.access), name.to_owned());
-            BoolHandler::from_erased(move |s, on, _| {
+            BoolHandler::from_erased(move |s, on, tx| {
                 let raised = &mut access(s).raised[i];
                 if on {
-                    *raised = Some(name.clone());
+                    if raised.as_deref() != Some(name.as_str()) {
+                        *raised = Some(name.clone());
+                    } else {
+                        tx.live_only();
+                    }
                 } else if raised.as_deref() == Some(name.as_str()) {
                     *raised = None;
+                } else {
+                    tx.live_only();
                 }
             })
         };

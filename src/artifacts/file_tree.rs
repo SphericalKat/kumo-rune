@@ -1,8 +1,10 @@
 //! The FileTree component and the phone file sheet.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::f32::consts::FRAC_PI_2;
+use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rune::{
@@ -255,23 +257,28 @@ fn visit(
 
 /// A numeric-aware name order: letters compare without case first, then lowercase before uppercase.
 fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
-    let (a, b) = (a.chars().collect::<Vec<_>>(), b.chars().collect::<Vec<_>>());
-    let (mut i, mut j) = (0, 0);
+    let (mut i, mut j) = (0usize, 0usize);
+    let mut saw_zero_diff = false;
     while i < a.len() && j < b.len() {
-        let (ca, cb) = (a[i], b[j]);
+        let ca = a[i..].chars().next().expect("i < a.len()");
+        let cb = b[j..].chars().next().expect("j < b.len()");
         if ca.is_ascii_digit() && cb.is_ascii_digit() {
-            let (mut ei, mut ej) = (i, j);
-            while ei < a.len() && a[ei].is_ascii_digit() {
+            let mut ei = i;
+            while ei < a.len() && a.as_bytes()[ei].is_ascii_digit() {
                 ei += 1;
             }
-            while ej < b.len() && b[ej].is_ascii_digit() {
+            let mut ej = j;
+            while ej < b.len() && b.as_bytes()[ej].is_ascii_digit() {
                 ej += 1;
             }
             let da = &a[i..ei];
             let db = &b[j..ej];
-            let sa: String = da.iter().collect::<String>().trim_start_matches('0').to_owned();
-            let sb: String = db.iter().collect::<String>().trim_start_matches('0').to_owned();
-            match sa.len().cmp(&sb.len()).then_with(|| sa.cmp(&sb)) {
+            if da.len() != db.len() {
+                saw_zero_diff = true;
+            }
+            let sa = da.trim_start_matches('0');
+            let sb = db.trim_start_matches('0');
+            match sa.len().cmp(&sb.len()).then_with(|| sa.cmp(sb)) {
                 std::cmp::Ordering::Equal => {
                     i = ei;
                     j = ej;
@@ -284,13 +291,15 @@ fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
         if la != lb {
             return la.cmp(&lb);
         }
-        i += 1;
-        j += 1;
+        i += ca.len_utf8();
+        j += cb.len_utf8();
     }
-    match a.len().cmp(&b.len()) {
+    let len_cmp =
+        if saw_zero_diff { a.chars().count().cmp(&b.chars().count()) } else { (i < a.len()).cmp(&(j < b.len())) };
+    match len_cmp {
         std::cmp::Ordering::Equal => {
             // Same letters: lowercase comes before uppercase.
-            for (ca, cb) in a.iter().zip(&b) {
+            for (ca, cb) in a.chars().zip(b.chars()) {
                 if ca != cb {
                     return if ca.is_lowercase() { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
                 }
@@ -299,6 +308,85 @@ fn compare_names(a: &str, b: &str) -> std::cmp::Ordering {
         }
         order => order,
     }
+}
+
+const SORTED_TREE_CACHE_LIMIT: usize = 16;
+const SORTED_TREE_CACHE_MAX_PATHS: usize = 200_000;
+
+thread_local! {
+    static SORTED_TREE_CACHE: RefCell<SortedTreeCache> = RefCell::new(SortedTreeCache::default());
+}
+
+#[derive(Default)]
+struct SortedTreeCache {
+    buckets: HashMap<u64, Vec<SortedTreeCacheEntry>>,
+    order: VecDeque<(u64, u64)>,
+    next_id: u64,
+    count: usize,
+}
+
+struct SortedTreeCacheEntry {
+    id: u64,
+    paths: Vec<String>,
+    sorted: Rc<SortedIndex>,
+}
+
+fn paths_hash(paths: &[String]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    paths.len().hash(&mut hasher);
+    for path in paths {
+        path.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+fn cached_sorted_tree(paths: &[String]) -> Rc<SortedIndex> {
+    if paths.len() > SORTED_TREE_CACHE_MAX_PATHS {
+        return Rc::new(sort_directories(&index_file_tree(paths)));
+    }
+    let hash = paths_hash(paths);
+    if let Some(hit) = SORTED_TREE_CACHE.with_borrow_mut(|cache| {
+        let bucket = cache.buckets.get(&hash)?;
+        let entry = bucket
+            .iter()
+            .find(|entry| entry.paths.len() == paths.len() && entry.paths.iter().zip(paths).all(|(a, b)| a == b))?;
+        let id = entry.id;
+        let sorted = Rc::clone(&entry.sorted);
+        if cache.order.back() != Some(&(hash, id)) {
+            if let Some(pos) = cache.order.iter().position(|&item| item == (hash, id)) {
+                cache.order.remove(pos);
+            }
+            cache.order.push_back((hash, id));
+        }
+        Some(sorted)
+    }) {
+        return hit;
+    }
+    let sorted = Rc::new(sort_directories(&index_file_tree(paths)));
+    SORTED_TREE_CACHE.with_borrow_mut(|cache| {
+        while cache.count >= SORTED_TREE_CACHE_LIMIT {
+            let Some((old_hash, old_id)) = cache.order.pop_front() else { break };
+            if let Some(bucket) = cache.buckets.get_mut(&old_hash) {
+                if let Some(pos) = bucket.iter().position(|entry| entry.id == old_id) {
+                    bucket.swap_remove(pos);
+                    cache.count -= 1;
+                }
+                if bucket.is_empty() {
+                    cache.buckets.remove(&old_hash);
+                }
+            }
+        }
+        let id = cache.next_id;
+        cache.next_id += 1;
+        cache.count += 1;
+        cache.order.push_back((hash, id));
+        cache.buckets.entry(hash).or_default().push(SortedTreeCacheEntry {
+            id,
+            paths: paths.to_vec(),
+            sorted: Rc::clone(&sorted),
+        });
+    });
+    sorted
 }
 
 /// The order of one character when case is ignored.
@@ -655,11 +743,10 @@ impl<'a> FileTree<'a> {
     /// Builds the tree.
     pub fn build(self, k: &Theme) -> El {
         let state = self.state;
-        let source = match &self.paths {
-            FileTreePaths::List(paths) => index_file_tree(paths),
-            FileTreePaths::Index(index) => index.clone(),
+        let sorted = match &self.paths {
+            FileTreePaths::List(paths) => cached_sorted_tree(paths),
+            FileTreePaths::Index(index) => Rc::new(sort_directories(index)),
         };
-        let sorted = Rc::new(sort_directories(&source));
         let selected = match &self.selected {
             Some(fixed) => fixed.clone(),
             None => state.selected.clone(),
@@ -865,9 +952,16 @@ impl<'a> FileTree<'a> {
                 .level(item.depth as u32 + 1)
                 .position_in_set(item.position, item.siblings)
                 .focus_ring(2.0, -2.0, k.brand)
-                .on_focus_change_handler(BoolHandler::from_erased(move |s, focused, _| {
+                .on_focus_change_handler(BoolHandler::from_erased(move |s, focused, tx| {
                     if focused {
-                        (focus_wire.access)(s).cursor = Some(focus_path.clone());
+                        let state = (focus_wire.access)(s);
+                        if state.cursor.as_deref() == Some(focus_path.as_str()) {
+                            tx.live_only();
+                        } else {
+                            state.cursor = Some(focus_path.clone());
+                        }
+                    } else {
+                        tx.live_only();
                     }
                 }));
             row_el = row_el.help(item.path.clone());
@@ -1123,6 +1217,7 @@ impl Wiring {
 
     fn scrolled(&self, mut s: StateAccess<'_>, pos: rune::ScrollPos, tx: &mut Tx) {
         let mut expanded_to_report = None;
+        let mut changed = false;
         {
             let state = (self.access)(s.reborrow());
             let scroll = pos.offset[1].max(0.0);
@@ -1131,28 +1226,36 @@ impl Wiring {
             let extra = if pos.viewport[1] > 0.0 { pos.viewport[1] - height } else { state.extra };
             if (state.scroll - scroll).abs() > 0.01 {
                 state.scroll = scroll;
+                changed = true;
             }
             if (state.width - width).abs() > 0.01 {
                 state.width = width;
+                changed = true;
             }
             if (state.height - height).abs() > 0.01 {
                 state.height = height;
+                changed = true;
             }
             if (state.extra - extra).abs() > 0.001 {
                 state.extra = extra;
+                changed = true;
             }
             if self.target.is_empty() && !state.open.borrow().last_target.is_empty() {
                 state.open.get_mut().last_target.clear();
+                changed = true;
             }
             if self.expanded_change.is_some() && state.reported_expanded.is_none() {
                 let expanded: Vec<String> =
                     self.rows.iter().filter(|row| row.expanded).map(|row| row.path.clone()).collect();
                 state.reported_expanded = Some(expanded.clone());
                 expanded_to_report = Some(expanded);
+                changed = true;
             }
         }
         if let (Some(callback), Some(expanded)) = (&self.expanded_change, expanded_to_report) {
             callback(expanded).call(s, tx);
+        } else if !changed {
+            tx.live_only();
         }
     }
 }

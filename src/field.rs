@@ -202,6 +202,8 @@ fn focus_from_label(label: El) -> El {
             if is_click_release(d) {
                 let at = d.window;
                 tx.read_elements_erased(move |_s, elements, tx| focus_control_at(elements, at, tx));
+            } else {
+                tx.live_only();
             }
         },
     ))

@@ -1,5 +1,6 @@
 //! Repository header, tabs, breadcrumbs, ref picker and path bar.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::text::advance;
@@ -31,8 +32,11 @@ use super::shared::{
 use super::state::BRANCH_LABEL_EASE;
 use super::state::{ArtifactsState, TabStrip, ToolbarMode};
 use super::tokens::ArtifactsTokens;
-use super::types::{ArtifactsData, ArtifactsOptions, Location, Repo, RepoLocation, Tab};
-use super::util::{base_name, derive_repo_state, find_readme, linked, ref_label, resolve_location};
+use super::types::{ArtifactsData, ArtifactsOptions, Location, Refs, Repo, RepoLocation, Tab};
+use super::util::{
+    base_name, derive_repo_state, find_readme, linked, ref_label, resolve_current_ref, resolve_default_branch,
+    resolve_location,
+};
 use crate::base::popup_holder;
 use crate::base::smooth_scroll_axis;
 use crate::base::{
@@ -480,13 +484,17 @@ impl<'a, S: 'static> ArtifactsRepoHeader<'a, S> {
             }
             let ui_lens = Rc::clone(&self.ui.lens);
             let width_for_handler = width_key.clone();
-            text = text.on_layout_handler(LayoutHandler::from_erased(move |s, rect, _tx| {
+            text = text.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
                 let seen = rect[2];
                 if seen > 0.01 {
                     let ui = ui_lens(s);
                     if ui.artifacts.measured_width(&width_for_handler).is_none_or(|known| (known - seen).abs() > 0.01) {
                         ui.artifacts.set_measured_width(&width_for_handler, seen);
+                    } else {
+                        tx.live_only();
                     }
+                } else {
+                    tx.live_only();
                 }
             }));
             words = words.child(text);
@@ -674,7 +682,8 @@ impl<S: 'static> RepoSwitcher<'_, S> {
         let menu = Dropdown::new(self.ui, self.key.clone(), labels.switch_repository.clone(), open)
             .align(rune::Align::Start)
             .on_open_change(move |s: &mut S, open| acc(s).switcher_open = open);
-        let trigger = self.items(menu, k).build(trigger, k, layer);
+        let menu = if open { self.items(menu, k) } else { menu };
+        let trigger = menu.build(trigger, k, layer);
         Tooltip::new(self.ui, format!("{}-tip", self.key), labels.switch_repository.clone())
             .disabled(open)
             .build(trigger, k, layer)
@@ -696,9 +705,13 @@ impl<S: 'static> RepoSwitcher<'_, S> {
             })
             .collect();
         let shown = &others[..others.len().min(SWITCHER_LIMIT)];
+        let mut counts: HashMap<&str, usize> = HashMap::with_capacity(shown.len());
+        for repo in shown {
+            *counts.entry(repo.name.as_str()).or_insert(0) += 1;
+        }
         for repo in shown {
             // A name that shows twice needs its description to tell the two apart.
-            let twice = repo.name == current || shown.iter().filter(|other| other.name == repo.name).count() > 1;
+            let twice = repo.name == current || counts.get(repo.name.as_str()).copied().unwrap_or(0) > 1;
             let mut words =
                 col().min_w(0.0).max_w(320.0).gap(2.0).child(say(repo.name.clone(), BASE, k.text_default).truncate());
             if let Some(text) = repo.description.as_deref().filter(|text| twice && !text.is_empty()) {
@@ -822,8 +835,9 @@ impl<'a, S: 'static> ArtifactsRepoTabs<'a, S> {
                 .child(say(text.clone(), font, k.text_default).nowrap().a11y_hidden());
             let visual = press_fill_feel(focus_ring(visual, k).hover_fill(k.tint), k.interact);
             let (stops, tab_key) = (stops.clone(), tab_key.clone());
-            let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, _| {
+            let visual = visual.chain_on_focus_change_handler(BoolHandler::from_erased(move |_, on, tx| {
                 stops.note_focus(&tab_key, index, on);
+                tx.live_only();
             }));
             // Only the web gives a tab its address; a native window keeps the tab as it was.
             let visual = if cfg!(target_arch = "wasm32") {
@@ -1299,23 +1313,35 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         let key = self.key.clone();
         let popup_key = format!("{key}-popup");
         let trigger_key = format!("{key}-trigger");
-        let model = build_ref_choices(&RefChoicesInput {
-            refs: self.data.refs.data.as_ref(),
-            repo: self.data.repo.data.as_ref(),
-            git_ref: selected_ref,
-            query: self.state.ref_query.text.as_str(),
-            labels: &RefChoiceLabels::from(labels),
-        });
         let open = self.state.ref_picker_open.as_deref() == Some(key.as_str());
         let exit_at_once = !open && self.state.ref_closed_at_once;
-        let default_branch = model.default_branch.clone();
-        let current = model.current.clone();
-        let pick = make_pick(&self.access, &key, default_branch.clone(), current.clone(), self.on_value_change.clone());
+        let model = open.then(|| {
+            build_ref_choices(&RefChoicesInput {
+                refs: self.data.refs.data.as_ref(),
+                repo: self.data.repo.data.as_ref(),
+                git_ref: selected_ref,
+                query: self.state.ref_query.text.as_str(),
+                labels: &RefChoiceLabels::from(labels),
+            })
+        });
+        let current = match &model {
+            Some(model) => model.current.clone(),
+            None => resolve_current_ref(selected_ref, self.data.refs.data.as_ref(), self.data.repo.data.as_ref()),
+        };
+        let default_branch = match &model {
+            Some(model) => model.default_branch.clone(),
+            None => String::new(),
+        };
+        let pick = make_pick(&self.access, &key, default_branch, current.clone(), self.on_value_change.clone());
         let name = self.label.clone().unwrap_or_else(|| labels.branch_or_tag.clone());
-        let shown_ref = ref_label(&model.current);
+        let shown_ref = ref_label(&current);
         let shown = if shown_ref.is_empty() { labels.branch_or_tag.clone() } else { shown_ref.clone() };
-        let current_index =
-            model.groups.iter().flat_map(|group| group.items.iter()).position(|item| item.current).unwrap_or(0);
+        let current_index = match &model {
+            Some(model) => {
+                model.groups.iter().flat_map(|group| group.items.iter()).position(|item| item.current).unwrap_or(0)
+            }
+            None => current_ref_index(self.data.refs.data.as_ref(), self.data.repo.data.as_ref(), &current),
+        };
         let toggle = {
             let acc = Rc::clone(&self.access);
             let is_open = open;
@@ -1350,11 +1376,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
 
         let commits = location.tab == Tab::Commits;
         let trigger = if self.compact {
-            let name = if ref_label(&model.current).is_empty() {
-                labels.branch_or_tag.clone()
-            } else {
-                ref_label(&model.current)
-            };
+            let name = if shown_ref.is_empty() { labels.branch_or_tag.clone() } else { shown_ref.clone() };
             let mut face = row().h(26.0).w(if commits { 176.0 } else { 26.0 }).items_center().child(
                 row().w(26.0).shrink_by(0.0).justify_center().child(glyph(&icons::GIT_BRANCH, 14.0, k.text_default)),
             );
@@ -1449,7 +1471,7 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             .trigger(trigger)
             .floating(FloatingPlacement::new(Placement::BottomStart).gap(4.0).fit(false))
             .dismiss(headless::Dismiss::escape_only_handler(close.clone()));
-        if open {
+        if let Some(model) = model.as_ref() {
             let flat: Rc<Vec<(String, String, bool)>> = Rc::new(
                 model
                     .groups
@@ -1689,6 +1711,29 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
             el().w(176.0).min_w(0.0).child(popup_el)
         }
     }
+}
+
+fn current_ref_index(refs: Option<&Refs>, repo: Option<&Repo>, current: &str) -> usize {
+    let branches = refs.map_or(&[][..], |r| r.branches.as_slice());
+    let tags = refs.map_or(&[][..], |r| r.tags.as_slice());
+    let mut index = 0usize;
+    if !branches.is_empty() {
+        for item in branches {
+            if item.name == current || current.strip_prefix("refs/heads/") == Some(item.name.as_str()) {
+                return index;
+            }
+            index += 1;
+        }
+    } else if !resolve_default_branch(refs, repo).is_empty() {
+        return 0;
+    }
+    for item in tags {
+        if item.name == current || current.strip_prefix("refs/tags/") == Some(item.name.as_str()) {
+            return index;
+        }
+        index += 1;
+    }
+    0
 }
 
 fn make_pick<S: 'static>(
@@ -2038,7 +2083,9 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
                         .build()
                         .key(format!("{}-row-{flat_index}", self.key))
                         .touch_drag_axis(true)
-                        .on_drag_handler(rune::DragHandler::from_erased(|_, _: &mut rune::Drag, _: &mut Tx| {}))
+                        .on_drag_handler(rune::DragHandler::from_erased(|_, _: &mut rune::Drag, tx: &mut Tx| {
+                            tx.live_only();
+                        }))
                         .on_key_any(move |event, tx| on_row_key(event, nav_keys.as_slice(), row_index, tx));
                     sheet_rows.push(el().role("listitem").child(row_el));
                     flat_index += 1;
@@ -2242,7 +2289,14 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                         }
                     }))
                     .build()
-                    .on_hover_change(move |s: &mut S, on: bool, _| hover_acc(s).sidebar_hover = on);
+                    .on_hover_change(move |s: &mut S, on: bool, tx| {
+                        let state = hover_acc(s);
+                        if state.sidebar_hover != on {
+                            state.sidebar_hover = on;
+                        } else {
+                            tx.live_only();
+                        }
+                    });
                 let toggle = toggle.instant_changes();
                 toggle_slot =
                     toggle_slot.child(tipped(self.ui, &format!("{}-sidebar", self.key), label, toggle, k, layer));

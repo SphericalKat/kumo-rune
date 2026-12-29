@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use rune::{
@@ -63,25 +64,62 @@ impl HighlightedText {
 
     pub fn build(self, k: &Theme) -> El {
         let len = self.text.chars().map(char::len_utf16).sum::<usize>();
-        let ranges: Vec<HighlightRange> = merge_highlights(self.highlights)
-            .into_iter()
-            .filter_map(|(start, end)| {
-                let start = start.min(len);
-                let end = end.saturating_add(1).min(len);
-                (start < end).then_some((start, end))
-            })
-            .collect();
-        let marks: Vec<TextHighlight> = ranges
-            .into_iter()
-            .filter_map(|(start, end)| {
-                let start = utf16_start(&self.text, start);
-                let end = utf16_end(&self.text, end);
-                (start < end).then(|| {
-                    let mark = TextHighlight::new(start..end, fade(k.warning, 0.5)).color(k.text_default);
-                    mark.pad(0.0).vpad(0.0).radius(4.0)
-                })
-            })
-            .collect();
+        let merged = merge_highlights(self.highlights);
+        let mut marks: Vec<TextHighlight> = Vec::with_capacity(merged.len());
+        let mut chars = self.text.char_indices().peekable();
+        let mut seen = 0usize;
+        let mut cur_byte = 0usize;
+        let find_start = |unit: usize,
+                          chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+                          seen: &mut usize,
+                          cur_byte: &mut usize|
+         -> usize {
+            while let Some(&(byte, ch)) = chars.peek() {
+                let w = ch.len_utf16();
+                if unit <= *seen || unit < *seen + w {
+                    return byte;
+                }
+                *seen += w;
+                *cur_byte = byte + ch.len_utf8();
+                chars.next();
+            }
+            self.text.len()
+        };
+        let find_end = |unit: usize,
+                        chars: &mut std::iter::Peekable<std::str::CharIndices<'_>>,
+                        seen: &mut usize,
+                        cur_byte: &mut usize|
+         -> usize {
+            if unit <= *seen {
+                return *cur_byte;
+            }
+            while let Some(&(byte, ch)) = chars.peek() {
+                if unit <= *seen {
+                    return byte;
+                }
+                let next = *seen + ch.len_utf16();
+                if unit <= next {
+                    return byte + ch.len_utf8();
+                }
+                *seen = next;
+                *cur_byte = byte + ch.len_utf8();
+                chars.next();
+            }
+            self.text.len()
+        };
+        for (start, end) in merged {
+            let start = start.min(len);
+            let end = end.saturating_add(1).min(len);
+            if start >= end {
+                continue;
+            }
+            let byte_start = find_start(start, &mut chars, &mut seen, &mut cur_byte);
+            let byte_end = find_end(end, &mut chars, &mut seen, &mut cur_byte);
+            if byte_start < byte_end {
+                let mark = TextHighlight::new(byte_start..byte_end, fade(k.warning, 0.5)).color(k.text_default);
+                marks.push(mark.pad(0.0).vpad(0.0).radius(4.0));
+            }
+        }
         say(self.text, self.font, self.color.unwrap_or(k.text_default)).text_highlights(marks)
     }
 }
@@ -97,32 +135,6 @@ fn merge_highlights(mut ranges: Vec<HighlightRange>) -> Vec<HighlightRange> {
         }
     }
     merged
-}
-
-fn utf16_start(text: &str, unit: usize) -> usize {
-    let mut seen = 0;
-    for (byte, ch) in text.char_indices() {
-        if unit <= seen || unit < seen + ch.len_utf16() {
-            return byte;
-        }
-        seen += ch.len_utf16();
-    }
-    text.len()
-}
-
-fn utf16_end(text: &str, unit: usize) -> usize {
-    let mut seen = 0;
-    for (byte, ch) in text.char_indices() {
-        if unit <= seen {
-            return byte;
-        }
-        let next = seen + ch.len_utf16();
-        if unit <= next {
-            return byte + ch.len_utf8();
-        }
-        seen = next;
-    }
-    text.len()
 }
 
 /// A rich row with breadcrumbs, highlighted matches, an icon and a description.
@@ -280,10 +292,18 @@ fn report_highlight(state: &mut SuggestState, flat: Option<usize>) -> Option<Opt
     }
 }
 
-fn row_key(key: &str, entries: &[Entry], flat: usize) -> String {
-    let label = entries[flat].label();
-    let nth = entries[..flat].iter().filter(|entry| entry.label() == label).count();
-    format!("{key}-row-{label}-{nth}")
+fn build_row_keys(key: &str, entries: &[Entry]) -> Rc<[String]> {
+    let mut counts: HashMap<&str, usize> = HashMap::new();
+    entries
+        .iter()
+        .map(|entry| {
+            let label = entry.label();
+            let nth = counts.entry(label).or_insert(0);
+            let row_key = format!("{key}-row-{label}-{nth}");
+            *nth += 1;
+            row_key
+        })
+        .collect()
 }
 
 fn item_motion() -> Anim {
@@ -291,7 +311,7 @@ fn item_motion() -> Anim {
 }
 
 struct RowContext {
-    key: String,
+    row_keys: Rc<[String]>,
     state: Lens<SuggestState>,
     entries: Rc<[Entry]>,
     shown: Rc<[usize]>,
@@ -303,7 +323,7 @@ impl RowContext {
         let disabled = self.entries[flat].disabled;
         let label = self.entries[flat].label().to_owned();
         let mut e = e
-            .key(row_key(&self.key, &self.entries, flat))
+            .key(self.row_keys[flat].clone())
             .role("option")
             .label(label)
             .position_in_set(at + 1, count)
@@ -315,15 +335,19 @@ impl RowContext {
             let (state, entries, shown, highlight) =
                 (Rc::clone(&self.state), Rc::clone(&self.entries), Rc::clone(&self.shown), self.on_highlight.clone());
             e = e.on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, _event, tx| {
-                let report = {
+                let (changed, report) = {
                     let st = state(s.reborrow());
                     if active_position(st.active, &shown, &entries) == Some(at) {
-                        None
+                        (false, None)
                     } else {
                         st.active = Some(at);
-                        report_highlight(st, Some(flat))
+                        (true, report_highlight(st, Some(flat)))
                     }
                 };
+                if !changed {
+                    tx.live_only();
+                    return;
+                }
                 if let Some(flat) = report
                     && let Some(cb) = &highlight
                 {
@@ -649,6 +673,7 @@ impl<'a> CommandPalettePanel<'a> {
             open,
         } = self;
         let entries: Rc<[Entry]> = entries.into();
+        let row_keys = build_row_keys(&key, &entries);
         let query = state.edit.text.trim();
         let shown: Rc<[usize]> = shown_indices(&entries, filter.as_ref(), query, loading).into();
         let active_at = active_position(state.active, &shown, &entries);
@@ -659,7 +684,7 @@ impl<'a> CommandPalettePanel<'a> {
         let edit = Rc::clone(&access);
         let typed = (Rc::clone(&access), Rc::clone(&entries), filter.clone(), loading, on_highlight.clone());
         let keys = (
-            key.clone(),
+            Rc::clone(&row_keys),
             list_key.clone(),
             Rc::clone(&access),
             Rc::clone(&entries),
@@ -697,8 +722,8 @@ impl<'a> CommandPalettePanel<'a> {
                 }
             }))
             .on_input_key_handler(KeyHandler::from_erased(move |mut s, ev: &KeyEvent, tx| {
-                let (key, list_key, state, entries, filter, loading, open, new_tab, highlight) = (
-                    keys.0.clone(),
+                let (row_keys, list_key, state, entries, filter, loading, open, new_tab, highlight) = (
+                    Rc::clone(&keys.0),
                     keys.1.clone(),
                     Rc::clone(&keys.2),
                     Rc::clone(&keys.3),
@@ -764,14 +789,14 @@ impl<'a> CommandPalettePanel<'a> {
                         {
                             cb(flat).call(s.reborrow(), tx);
                         }
-                        tx.scroll_into_view_in(list_key.clone(), row_key(&key, &entries, flat));
+                        tx.scroll_into_view_in(list_key.clone(), row_keys[flat].clone());
                         true
                     }
                     _ => false,
                 }
             }));
         let field = match active_at {
-            Some(at) if open => field.active_descendant(row_key(&key, &entries, shown[at])),
+            Some(at) if open => field.active_descendant(row_keys[shown[at]].clone()),
             _ => field,
         };
         let leading = leading.unwrap_or_else(|| glyph(&icons::MAGNIFYING_GLASS_BOLD, 16.0, k.text_subtle));
@@ -789,7 +814,7 @@ impl<'a> CommandPalettePanel<'a> {
 
         let fade_on_mount = state.reported.is_none();
         let rows = RowContext {
-            key: key.clone(),
+            row_keys,
             state: Rc::clone(&access),
             entries: Rc::clone(&entries),
             shown: Rc::clone(&shown),
@@ -808,14 +833,21 @@ impl<'a> CommandPalettePanel<'a> {
                 .iter()
                 .enumerate()
                 .map(|(i, (label, heading, start))| (*start, label.clone(), heading.clone(), starts[i + 1]));
+            let mut cursor = 0usize;
             for (start, label, heading, end) in std::iter::once(ungrouped).chain(labelled) {
-                let positions: Vec<usize> = (0..shown.len()).filter(|&at| (start..end).contains(&shown[at])).collect();
-                if positions.is_empty() {
+                while cursor < shown.len() && shown[cursor] < start {
+                    cursor += 1;
+                }
+                let begin = cursor;
+                while cursor < shown.len() && shown[cursor] < end {
+                    cursor += 1;
+                }
+                if begin == cursor {
                     continue;
                 }
                 if label.is_empty() {
-                    for at in positions {
-                        let flat = shown[at];
+                    for (at, &flat) in shown[begin..cursor].iter().enumerate() {
+                        let at = begin + at;
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = entry_row(entry, highlighted, fade_on_mount, k);
@@ -824,8 +856,8 @@ impl<'a> CommandPalettePanel<'a> {
                 } else {
                     let group_key = format!("{key}-group-{start}");
                     let mut items = col().w_full().gap(2.0);
-                    for at in positions {
-                        let flat = shown[at];
+                    for (at, &flat) in shown[begin..cursor].iter().enumerate() {
+                        let at = begin + at;
                         let entry = &entries[flat];
                         let highlighted = active_at == Some(at) && !entry.disabled;
                         let row = entry_row(entry, highlighted, fade_on_mount, k);

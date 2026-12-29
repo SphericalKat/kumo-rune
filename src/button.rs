@@ -435,13 +435,15 @@ impl Button {
             _ => None,
         };
         let mut hover_ring_edge = None;
+        let mut emphasis_edge = None;
         e = match self.variant {
             ButtonVariant::Primary | ButtonVariant::Destructive => {
                 let tone = tone.unwrap_or(k.brand);
                 let (top, start) = (toward(tone, 1.0, 0.3), toward(tone, 1.0, 0.15));
                 let lit = Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: top, inset: true };
                 let ring_color = toward(tone, 0.0, 0.1);
-                let base = ring(e.fill(toward(tone, 1.0, 0.3)), ring_color);
+                emphasis_edge = Some(ring_color);
+                let base = ring(e.fill(top), ring_color);
                 let gradient =
                     el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).inert().a11y_hidden();
                 let rest = oklab_gradient(gradient.fill(tone), start, tone).box_shadow(lit);
@@ -573,7 +575,7 @@ impl Button {
         }
         e = e.cursor(if off { Cursor::NotAllowed } else { Cursor::Pointer });
 
-        let edge = tone.map(|t| toward(t, 0.0, 0.1));
+        let edge = emphasis_edge;
         let keyboard = edge.unwrap_or(k.brand);
         let pointer = if emphasis {
             edge
@@ -693,15 +695,7 @@ fn ring_overlay(corners: [f32; 4], width: f32, color: Color) -> El {
         .a11y_hidden()
 }
 
-/// The colour that, painted over `line`, looks as `color` does without the line. CSS replaces a ring by another one,
-/// and Rune can only paint the second over the first. If the line hides `page`, the result is right on `page` alone.
-pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
-    let a = if line.a < 1.0 { 1.0 - (1.0 - color.a) / (1.0 - line.a) } else { 1.0 };
-    let (top, share) = (color.premul_srgb(1.0), if line.a < 1.0 { a - 1.0 } else { 1.0 - color.a });
-    let below = if line.a < 1.0 { line } else { page }.premul_srgb(1.0);
-    let [r, g, b] = std::array::from_fn(|i| ((top[i] + below[i] * share) / a * 255.0).round() as u8);
-    Color::srgb_u8(r, g, b).alpha(a)
-}
+pub(crate) use crate::base::instead_of;
 
 /// A ring that changes colour under the pointer, which a shadow can't do.
 fn hover_edge(rest: Color, hovered: Color, corners: [f32; 4]) -> El {

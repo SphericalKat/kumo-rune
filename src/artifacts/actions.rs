@@ -10,7 +10,7 @@ use std::rc::Rc;
 use rune::{Cursor, Curve, El, Icon, IconSource, LiveRegion, StateAccess, TextEdit, Tx, TxHandler, col, el, row};
 use rune_headless::{self as headless, Lens};
 
-use super::files::{FileViewKind, can_download, file_view};
+use super::files::{FileViewKind, can_download, file_view_ref};
 use super::labels::Labels;
 use super::root::moved_lens;
 use super::shared::{
@@ -1702,7 +1702,7 @@ fn repo_action_rows(
             )
             .child(say(file_details(file, labels), XS, k.text_subtle));
         list = list.child(el().role("listitem").child(info));
-        if let Some(alternate) = file_view(state, data, options, Some(&file.path), labels).alternate {
+        if let Some(alternate) = file_view_ref(state, data, options, Some(&file.path), labels).alternate {
             let next_plain = alternate.next == FileViewKind::Code;
             let lens = Rc::clone(lens);
             let repo = repo.to_owned();

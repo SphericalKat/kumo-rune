@@ -547,6 +547,7 @@ impl<'a> SidebarMenuButton<'a> {
                 focus_set.set(target);
                 tx.animated();
             }
+            tx.live_only();
         });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {
@@ -852,6 +853,7 @@ impl<'a> SidebarMenuSubButton<'a> {
                 focus_set.set(target);
                 tx.animated();
             }
+            tx.live_only();
         });
         let press = match (self.press.take(), extra_press) {
             (Some(first), Some(second)) => Some(TxHandler::from_erased(move |mut s, tx| {

@@ -1,12 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use rune::{
-    Color, Cursor, Drag, El, LayoutHandler, LineCap, LineJoin, Phase, Shape, StrokeStyle, TextStyle, Tx, WheelEvent,
-    col, el,
+    BoolHandler, Color, Cursor, Drag, DragHandler, El, LayoutHandler, LineCap, LineJoin, Phase, Shape, StrokeStyle,
+    TextStyle, WheelEvent, WheelHandler, col, el,
 };
 
-use crate::base::{On, SHADOW_SM, fade, on, ringed, say, selectable_texts};
+use crate::base::{On, SHADOW_SM, fade, on, ringed, say};
 use crate::{Theme, Ui};
 
 const DEFAULT_PAD_X: f32 = 16.0;
@@ -409,7 +409,17 @@ impl<'a> Flow<'a> {
                 }
             }
         }
-        let current_ids: Vec<String> = nodes.iter().map(|(id, _)| id.clone()).collect();
+        let mut node_rects_hits = Vec::new();
+        if self.canvas
+            && let Some([wx, wy, _, _]) = mem.wrapper
+        {
+            let current_ids: HashSet<&str> = nodes.iter().map(|(id, _)| id.as_str()).collect();
+            for (id, rect) in &mem.node_rects {
+                if current_ids.contains(id.as_str()) {
+                    node_rects_hits.push([rect[0] - wx + pan_x, rect[1] - wy + pan_y, rect[2], rect[3]]);
+                }
+            }
+        }
         let mut node_els = Vec::with_capacity(nodes.len());
         for (id, node) in nodes {
             let (x, y) = positions.get(&id).copied().unwrap_or((0.0, 0.0));
@@ -503,69 +513,54 @@ impl<'a> Flow<'a> {
         let (pad_x, pad_y) = (self.pad_x, self.pad_y);
         let canvas = self.canvas;
         let overflow_change = self.overflow_change;
-        wrapper = wrapper.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
-            let (lens, key) = (Rc::clone(&lens), key.clone());
-            let overflow_change = overflow_change.clone();
-            tx.read_layout_erased("", move |mut s, _, tx| {
-                let mut rebuild = false;
-                let mut callback = None;
-                let overflow = {
-                    let ui = lens(s.reborrow());
-                    let mem = ui.flow.entry(key).or_default();
-                    if mem.wrapper != Some(rect) {
-                        mem.wrapper = Some(rect);
-                        rebuild = true;
-                    }
-                    if canvas {
-                        let ox = content_w > rect[2] - pad_x * 2.0;
-                        let oy = content_h > rect[3] - pad_y * 2.0;
-                        if !mem.overflow_set || mem.overflow != (ox, oy) {
-                            mem.overflow = (ox, oy);
-                            mem.overflow_set = true;
-                            callback = overflow_change;
-                        }
-                        Some((ox, oy))
-                    } else {
-                        None
-                    }
-                };
-                if let (Some(callback), Some(overflow)) = (callback, overflow) {
-                    callback(overflow).call(s, tx);
-                } else if !rebuild {
-                    tx.live_only();
+        wrapper = wrapper.chain_on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
+            let mut rebuild = false;
+            let mut callback = None;
+            let overflow = {
+                let ui = lens(s.reborrow());
+                let mem = ui.flow.entry(key.clone()).or_default();
+                if mem.wrapper != Some(rect) {
+                    mem.wrapper = Some(rect);
+                    rebuild = true;
                 }
-            });
+                if canvas {
+                    let ox = content_w > rect[2] - pad_x * 2.0;
+                    let oy = content_h > rect[3] - pad_y * 2.0;
+                    if !mem.overflow_set || mem.overflow != (ox, oy) {
+                        mem.overflow = (ox, oy);
+                        mem.overflow_set = true;
+                        callback = overflow_change.clone();
+                    }
+                    Some((ox, oy))
+                } else {
+                    None
+                }
+            };
+            if let (Some(callback), Some(overflow)) = (callback, overflow) {
+                callback(overflow).call(s, tx);
+            } else if !rebuild {
+                tx.live_only();
+            }
         }));
 
         if self.canvas {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            wrapper = wrapper.on_hover_change_any(move |hovered, tx: &mut Tx| {
-                let (lens, key) = (Rc::clone(&lens), key.clone());
-                tx.read_layout_erased("", move |s, _, tx| {
-                    let ui = lens(s);
-                    let mem = ui.flow.entry(key).or_default();
-                    if mem.hover != hovered {
-                        mem.hover = hovered;
-                    } else {
-                        tx.live_only();
-                    }
-                });
-            });
-            let mut node_hits = Vec::new();
-            if let Some([wx, wy, _, _]) = mem.wrapper {
-                for (id, rect) in &mem.node_rects {
-                    if current_ids.contains(id) {
-                        node_hits.push([rect[0] - wx + pan_x, rect[1] - wy + pan_y, rect[2], rect[3]]);
-                    }
+            wrapper = wrapper.on_hover_change_handler(BoolHandler::from_erased(move |s, hovered, tx| {
+                let ui = lens(s);
+                let mem = ui.flow.entry(key.clone()).or_default();
+                if mem.hover != hovered {
+                    mem.hover = hovered;
+                } else {
+                    tx.live_only();
                 }
-            }
+            }));
+            let node_hits = node_rects_hits;
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let start_pan = (pan_x, pan_y);
             // Behind the nodes, not around them: Rune gives a drag to the element around a text, which then cannot be selected.
             let ground = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
-            let ground = ground.on_drag_any(move |drag: &mut Drag, tx: &mut Tx| {
-                let (lens, key) = (Rc::clone(&lens), key.clone());
-                match drag.phase {
+            let ground =
+                ground.on_drag_handler(DragHandler::from_erased(move |s, drag: &mut Drag, tx| match drag.phase {
                     Phase::Down => {
                         let hit = node_hits.iter().any(|r| {
                             drag.start_x >= r[0]
@@ -575,62 +570,69 @@ impl<'a> Flow<'a> {
                         });
                         if hit {
                             drag.data = 1.0;
+                            tx.live_only();
                             return;
                         }
                         drag.data = 0.0;
                         drag.set_data_xy([start_pan.0, start_pan.1]);
                         drag.set_data_rect([0.0; 4]);
+                        tx.live_only();
                     }
                     Phase::Move => {
                         if drag.data == 1.0 {
+                            tx.live_only();
                             return;
                         }
                         if drag.data == 0.0 {
                             if (drag.dx * drag.dx + drag.dy * drag.dy).sqrt() < 3.0 {
+                                tx.live_only();
                                 return;
                             }
                             drag.data = 2.0;
                             drag.set_data_rect([drag.dx, drag.dy, 0.0, 0.0]);
-                            tx.read_layout_erased("", move |s, _, _| {
-                                let ui = lens(s);
-                                let mem = ui.flow.entry(key).or_default();
-                                if !mem.panning {
-                                    mem.panning = true;
-                                }
-                            });
+                            let ui = lens(s);
+                            let mem = ui.flow.entry(key.clone()).or_default();
+                            if !mem.panning {
+                                mem.panning = true;
+                            } else {
+                                tx.live_only();
+                            }
                             return;
                         }
-                        let Some((min_x, min_y)) = bounds else { return };
+                        let Some((min_x, min_y)) = bounds else {
+                            tx.live_only();
+                            return;
+                        };
                         let [sx, sy] = drag.data_xy();
                         let [first_dx, first_dy, _, _] = drag.data_rect();
                         let nx = (sx + drag.dx - first_dx).clamp(min_x, 0.0);
                         let ny = (sy + drag.dy - first_dy).clamp(min_y, 0.0);
-                        tx.read_layout_erased("", move |s, _, _| {
-                            let ui = lens(s);
-                            let mem = ui.flow.entry(key).or_default();
-                            if mem.pan != (nx, ny) {
-                                mem.pan = (nx, ny);
-                            }
-                        });
+                        let ui = lens(s);
+                        let mem = ui.flow.entry(key.clone()).or_default();
+                        if mem.pan != (nx, ny) {
+                            mem.pan = (nx, ny);
+                        } else {
+                            tx.live_only();
+                        }
                     }
                     Phase::Up => {
                         if drag.data != 2.0 {
+                            tx.live_only();
                             return;
                         }
-                        tx.read_layout_erased("", move |s, _, _| {
-                            let ui = lens(s);
-                            let mem = ui.flow.entry(key).or_default();
-                            if mem.panning {
-                                mem.panning = false;
-                            }
-                        });
+                        let ui = lens(s);
+                        let mem = ui.flow.entry(key.clone()).or_default();
+                        if mem.panning {
+                            mem.panning = false;
+                        } else {
+                            tx.live_only();
+                        }
                     }
-                }
-            });
+                }));
             wrapper.children.insert(0, ground);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let pan = (pan_x, pan_y);
-            wrapper = wrapper.on_wheel_any(move |ev: WheelEvent, tx: &mut Tx| {
+            wrapper = wrapper.on_wheel_handler(WheelHandler::from_erased(move |s, ev: WheelEvent, tx| {
                 let Some((min_x, min_y)) = bounds else { return false };
                 let can_x = min_x < 0.0;
                 let can_y = min_y < 0.0;
@@ -641,17 +643,18 @@ impl<'a> Flow<'a> {
                 let nx = if can_x { (pan.0 + ev.dx).clamp(min_x, 0.0) } else { pan.0 };
                 let ny = if can_y { (pan.1 + ev.dy).clamp(min_y, 0.0) } else { pan.1 };
                 if nx != pan.0 || ny != pan.1 {
-                    let (lens, key) = (Rc::clone(&lens), key.clone());
-                    tx.read_layout_erased("", move |s, _, _| {
-                        let ui = lens(s);
-                        let mem = ui.flow.entry(key).or_default();
-                        if mem.pan != (nx, ny) {
-                            mem.pan = (nx, ny);
-                        }
-                    });
+                    let ui = lens(s);
+                    let mem = ui.flow.entry(key.clone()).or_default();
+                    if mem.pan != (nx, ny) {
+                        mem.pan = (nx, ny);
+                    } else {
+                        tx.live_only();
+                    }
+                } else {
+                    tx.live_only();
                 }
                 true
-            });
+            }));
         }
 
         if self.canvas && (bounds_x < 0.0 || bounds_y < 0.0) {
@@ -793,53 +796,48 @@ fn build_node(node: FlowNode, id: &str, ui: &Ui, key: &str, k: &Theme) -> El {
     };
     let e = attach_node_measure(e, ui, key, id);
     // The canvas takes drags, but not on a node: there a drag selects text, as in Kumo.
-    selectable_texts(e.cursor(Cursor::Default).role("listitem"), k.selection_page)
+    // `root()` enables text selection across the page for elements without pointer press/drag handlers.
+    e.cursor(Cursor::Default).role("listitem")
 }
 
 fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
     let (lens, key, node_id) = (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned());
-    el.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
-        let (lens, key, node_id) = (Rc::clone(&lens), key.clone(), node_id.clone());
-        tx.read_layout_erased("", move |s, _, tx| {
-            let ui = lens(s);
-            let mem = ui.flow.entry(key).or_default();
-            let mut changed = false;
-            let entry = mem.nodes.entry(node_id.clone()).or_default();
-            if (entry.width - rect[2]).abs() > 0.0001 || (entry.height - rect[3]).abs() > 0.0001 {
-                entry.width = rect[2];
-                entry.height = rect[3];
-                changed = true;
-            }
-            if mem.node_rects.get(&node_id) != Some(&rect) {
-                mem.node_rects.insert(node_id.clone(), rect);
-                changed = true;
-            }
-            if !changed {
-                tx.live_only();
-            }
-        });
+    el.chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+        let ui = lens(s);
+        let mem = ui.flow.entry(key.clone()).or_default();
+        let mut changed = false;
+        let entry = mem.nodes.entry(node_id.clone()).or_default();
+        if (entry.width - rect[2]).abs() > 0.0001 || (entry.height - rect[3]).abs() > 0.0001 {
+            entry.width = rect[2];
+            entry.height = rect[3];
+            changed = true;
+        }
+        if mem.node_rects.get(&node_id) != Some(&rect) {
+            mem.node_rects.insert(node_id.clone(), rect);
+            changed = true;
+        }
+        if !changed {
+            tx.live_only();
+        }
     }))
 }
 
 fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, slots: Vec<u8>) -> El {
     let (lens, key, node_id) = (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned());
-    el.chain_on_layout_handler(LayoutHandler::any(move |rect, tx: &mut Tx| {
-        let (lens, key, node_id, slots) = (Rc::clone(&lens), key.clone(), node_id.clone(), slots.clone());
-        tx.read_layout_erased("", move |s, _, tx| {
-            let ui = lens(s);
-            let mem = ui.flow.entry(key).or_default();
-            let mut changed = false;
-            for slot in &slots {
-                let slot_key = (node_id.clone(), *slot);
-                if mem.anchors.get(&slot_key) != Some(&rect) {
-                    mem.anchors.insert(slot_key, rect);
-                    changed = true;
-                }
+    el.chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+        let ui = lens(s);
+        let mem = ui.flow.entry(key.clone()).or_default();
+        let mut changed = false;
+        for slot in &slots {
+            let slot_key = (node_id.clone(), *slot);
+            if mem.anchors.get(&slot_key) != Some(&rect) {
+                mem.anchors.insert(slot_key, rect);
+                changed = true;
             }
-            if !changed {
-                tx.live_only();
-            }
-        });
+        }
+        if !changed {
+            tx.live_only();
+        }
     }))
 }
 

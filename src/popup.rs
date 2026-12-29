@@ -138,8 +138,8 @@ fn placed_now(
     let Frame { root, anchor, rect } = frame(&source, content)?;
     let panel_size = match natural {
         Some((key, pw, ph)) => {
-            let (pw, ph) = (*pw, *ph);
-            Some(rune::memo::layout_with(key, move |r| [r[2] + pw, r[3] + ph])?)
+            let [w, h] = rune::memo::layout_size(key)?;
+            Some([w + *pw, h + *ph])
         }
         None => None,
     };
@@ -395,22 +395,24 @@ fn rest_on(trigger: El, lens: &Lens<Ui>, key: &str, track: bool, enter: BoolHand
     let (lens, key) = (Rc::clone(lens), key.to_owned());
     trigger.chain_on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx: &mut Tx| {
         if p.touch() {
+            tx.live_only();
             return;
         }
-        let open = {
+        let (open, tracking_open) = {
             let ui = lens(s.reborrow());
             if track {
                 ui.popups.tips.cursor.insert(key.clone(), [p.window_x, p.window_y]);
             }
             let open = ui.popups.gate_move(&key);
             ui.popups.rest(&key, [p.window_x, p.window_y], tx);
-            open
+            let tracking_open = track && ui.popups.tip_open(&key);
+            (open, tracking_open)
         };
         if open {
             enter.call(s, true, tx);
         }
-        // A tracking tooltip places itself from the pointer while it builds, so the view must follow each move.
-        if !track {
+        // A tracking tooltip places itself from the pointer while it builds, so the view must follow each move while open.
+        if !(open || tracking_open) {
             tx.live_only();
         }
     }))
@@ -433,6 +435,8 @@ fn hover_gate(
         };
         if heard {
             inner.call(s, on, tx);
+        } else {
+            tx.live_only();
         }
     })
 }
@@ -473,6 +477,8 @@ fn focus_guard(key: String, reached: impl Fn(StateAccess<'_>, &mut Tx) + 'static
         .on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx| {
             if on {
                 reached(s, tx);
+            } else {
+                tx.live_only();
             }
         }))
 }
@@ -569,6 +575,8 @@ pub(crate) fn pass_focus_on(trigger: El, ui: &Ui) -> El {
     trigger.chain_on_focus_change_handler(BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
         if on && std::mem::take(&mut lens(s).popups.leaving) {
             tx.focus_next_in("kit-root", true);
+        } else {
+            tx.live_only();
         }
     }))
 }
@@ -1033,6 +1041,7 @@ impl TipWires<'_> {
         let on_open = self.on_open.clone();
         let hover = BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
             if disabled {
+                tx.live_only();
                 return;
             }
             lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone());
@@ -1052,6 +1061,7 @@ impl TipWires<'_> {
         let done = self.on_complete.clone();
         let focus = BoolHandler::from_erased(move |mut s, on, tx: &mut Tx| {
             if disabled {
+                tx.live_only();
                 return;
             }
             lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone());
@@ -1060,23 +1070,30 @@ impl TipWires<'_> {
                     let ui = lens(s);
                     ui.popups.tips.join(&key, group.as_deref());
                     ui.popups.tip_focus(&key, tx);
+                } else {
+                    tx.live_only();
                 }
             } else if lens(s.reborrow()).popups.tip_focused(&key) {
                 close_now(&lens, &key, done.as_ref(), s, tx);
-            } else {
+            } else if lens(s.reborrow()).popups.tip_open(&key) {
                 lens(s).popups.tip_blur(&key, tx);
+            } else {
+                tx.live_only();
             }
         });
         let (lens, key, _) = own();
         let done = self.on_complete.clone();
         // A button keeps its hand: in Kumo its `cursor-pointer` wins over the tooltip's `cursor-default`.
         let cursor = trigger.handlers.cursor.unwrap_or(Cursor::Default);
-        let mut trigger =
-            trigger.cursor(cursor).chain_on_pressing_change_handler(BoolHandler::from_erased(move |s, down, tx| {
-                if down && closes_on_press {
+        let mut trigger = trigger.cursor(cursor).chain_on_pressing_change_handler(BoolHandler::from_erased(
+            move |mut s, down, tx| {
+                if down && closes_on_press && lens(s.reborrow()).popups.tip_open(&key) {
                     close_now(&lens, &key, done.as_ref(), s, tx);
+                } else {
+                    tx.live_only();
                 }
-            }));
+            },
+        ));
         if let Some(focused) = self.focused {
             let (lens, key, _) = own();
             let done = self.on_complete.clone();
@@ -1883,31 +1900,33 @@ impl PopupState {
                 tx.animated();
             }
         }
-        let keys: Vec<String> = self.pop_hover.keys().cloned().collect();
-        for key in keys {
-            let visible = !invisible.contains(&key);
-            let mut opened = false;
-            let mut closed = false;
-            if let Some(p) = self.pop_hover.get_mut(&key) {
-                if p.due_open.is_some_and(|d| d <= clock + 1e-4) {
-                    p.due_open = None;
-                    if p.hovered && visible && !p.open {
-                        p.open = true;
-                        p.opened_at = clock;
-                        opened = true;
+        if !self.pop_hover.is_empty() {
+            let keys: Vec<String> = self.pop_hover.keys().cloned().collect();
+            for key in keys {
+                let visible = !invisible.contains(&key);
+                let mut opened = false;
+                let mut closed = false;
+                if let Some(p) = self.pop_hover.get_mut(&key) {
+                    if p.due_open.is_some_and(|d| d <= clock + 1e-4) {
+                        p.due_open = None;
+                        if p.hovered && visible && !p.open {
+                            p.open = true;
+                            p.opened_at = clock;
+                            opened = true;
+                        }
+                    }
+                    if p.due_close.is_some_and(|d| d <= clock + 1e-4) {
+                        p.due_close = None;
+                        if p.open {
+                            p.open = false;
+                            closed = true;
+                        }
                     }
                 }
-                if p.due_close.is_some_and(|d| d <= clock + 1e-4) {
-                    p.due_close = None;
-                    if p.open {
-                        p.open = false;
-                        closed = true;
-                    }
+                if opened || closed {
+                    changed = true;
+                    tx.animated();
                 }
-            }
-            if opened || closed {
-                changed = true;
-                tx.animated();
             }
         }
         changed

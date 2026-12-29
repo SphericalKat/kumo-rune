@@ -1,6 +1,9 @@
 //! The block's safe Markdown renderer.
 
+use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -653,9 +656,9 @@ fn inline_el(
     let text = if content.is_empty() {
         plain_text(String::new(), font, ink)
     } else if spans.is_empty() && boxes.is_empty() {
-        plain_text(content.clone(), font, ink)
+        plain_text(content, font, ink)
     } else {
-        rich(content.clone(), spans).font(font).color(ink)
+        rich(content, spans).font(font).color(ink)
     };
     let text = if tags.is_empty() { text } else { text.no_wrap_ranges(tags) };
     let text = if boxes.is_empty() { text } else { text.span_boxes(boxes) };
@@ -669,6 +672,22 @@ fn inline_el(
         }
         text
     }
+}
+
+fn find_close_tag(bytes: &[u8], from: usize, name: &[u8]) -> Option<usize> {
+    let needle_len = 2 + name.len();
+    if from + needle_len > bytes.len() {
+        return None;
+    }
+    let last = bytes.len() - needle_len;
+    let mut i = from;
+    while i <= last {
+        if bytes[i] == b'<' && bytes[i + 1] == b'/' && bytes[i + 2..i + needle_len].eq_ignore_ascii_case(name) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 fn html_tag_ranges(content: &str) -> Vec<std::ops::Range<usize>> {
@@ -689,18 +708,15 @@ fn html_tag_ranges(content: &str) -> Vec<std::ops::Range<usize>> {
                         .iter()
                         .position(|&b| b.is_ascii_whitespace() || b == b'/')
                         .map_or(end, |offset| name_start + offset);
-                    let name = &content[name_start..name_end];
-                    if next.is_ascii_alphabetic() && !name.is_empty() {
-                        let close = format!("</{}", name.to_ascii_lowercase());
-                        let lower = content.to_ascii_lowercase();
-                        if let Some(close_at) = lower[end + 1..].find(&close) {
-                            let close_start = end + 1 + close_at;
-                            if let Some(close_end) = content[close_start..].find('>') {
-                                ranges.push(at..close_start + close_end + 1);
-                                at = close_start + close_end + 1;
-                                continue;
-                            }
-                        }
+                    let name = &bytes[name_start..name_end];
+                    if next.is_ascii_alphabetic()
+                        && !name.is_empty()
+                        && let Some(close_start) = find_close_tag(bytes, end + 1, name)
+                        && let Some(close_offset) = bytes[close_start..].iter().position(|&b| b == b'>')
+                    {
+                        ranges.push(at..close_start + close_offset + 1);
+                        at = close_start + close_offset + 1;
+                        continue;
                     }
                     ranges.push(at..end + 1);
                     at = end + 1;
@@ -808,18 +824,96 @@ fn stack_inner(blocks: Vec<Block>) -> (El, f32, f32) {
     (stack_blocks(blocks, false), top, bottom)
 }
 
-#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
-fn render_blocks(
-    source: &str,
-    path: &str,
-    ink: Color,
-    labels: &Labels,
-    handler: &LinkHandler,
-    href: LinkHref<'_>,
-    k: &Theme,
-    ui: Option<&Ui>,
-) -> Vec<Block> {
-    let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
+enum ParsedBlock {
+    Code(String),
+    Heading { level: u8, text: String },
+    Rule,
+    Quote(Vec<ParsedBlock>),
+    List { ordered: bool, items: Vec<String> },
+    Table { head: Vec<String>, rows: Vec<Vec<String>> },
+    Paragraph(String),
+}
+
+const MARKDOWN_CACHE_LIMIT: usize = 32;
+const MARKDOWN_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+thread_local! {
+    static MARKDOWN_CACHE: RefCell<MarkdownCache> = RefCell::new(MarkdownCache::default());
+}
+
+#[derive(Default)]
+struct MarkdownCache {
+    buckets: HashMap<(u64, usize), Vec<MarkdownCacheEntry>>,
+    order: VecDeque<((u64, usize), u64)>,
+    next_id: u64,
+    count: usize,
+}
+
+struct MarkdownCacheEntry {
+    id: u64,
+    source: String,
+    blocks: Rc<[ParsedBlock]>,
+}
+
+fn source_hash(source: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    source.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn cached_parse_blocks(source: &str) -> Rc<[ParsedBlock]> {
+    if source.len() > MARKDOWN_CACHE_MAX_BYTES {
+        return parse_blocks(source).into();
+    }
+    let key = (source_hash(source), source.len());
+    if let Some(hit) = MARKDOWN_CACHE.with_borrow_mut(|cache| {
+        let bucket = cache.buckets.get(&key)?;
+        let entry = bucket.iter().find(|entry| entry.source == source)?;
+        let id = entry.id;
+        let blocks = Rc::clone(&entry.blocks);
+        if cache.order.back() != Some(&(key, id)) {
+            if let Some(pos) = cache.order.iter().position(|&item| item == (key, id)) {
+                cache.order.remove(pos);
+            }
+            cache.order.push_back((key, id));
+        }
+        Some(blocks)
+    }) {
+        return hit;
+    }
+    let blocks: Rc<[ParsedBlock]> = parse_blocks(source).into();
+    MARKDOWN_CACHE.with_borrow_mut(|cache| {
+        while cache.count >= MARKDOWN_CACHE_LIMIT {
+            let Some((old_key, old_id)) = cache.order.pop_front() else { break };
+            if let Some(bucket) = cache.buckets.get_mut(&old_key) {
+                if let Some(pos) = bucket.iter().position(|entry| entry.id == old_id) {
+                    bucket.swap_remove(pos);
+                    cache.count -= 1;
+                }
+                if bucket.is_empty() {
+                    cache.buckets.remove(&old_key);
+                }
+            }
+        }
+        let id = cache.next_id;
+        cache.next_id += 1;
+        cache.count += 1;
+        cache.order.push_back((key, id));
+        cache.buckets.entry(key).or_default().push(MarkdownCacheEntry {
+            id,
+            source: source.to_owned(),
+            blocks: Rc::clone(&blocks),
+        });
+    });
+    blocks
+}
+
+fn parse_blocks(source: &str) -> Vec<ParsedBlock> {
+    let normalized: Cow<'_, str> = if source.contains('\r') {
+        Cow::Owned(source.replace("\r\n", "\n").replace('\r', "\n"))
+    } else {
+        Cow::Borrowed(source)
+    };
     let lines: Vec<&str> = normalized.split('\n').collect();
     let mut blocks = Vec::new();
     let mut i = 0usize;
@@ -837,40 +931,16 @@ fn render_blocks(
                 i += 1;
             }
             i += 1;
-            blocks.push(Block { el: code_block(&code.join("\n"), blocks.len(), ink, labels, k), mt: 16.0, mb: 16.0 });
+            blocks.push(ParsedBlock::Code(code.join("\n")));
             continue;
         }
         if let Some((level, content)) = heading(line) {
-            let font = heading_font(level);
-            let mut heading_ink = ink;
-            if level == 6 {
-                heading_ink = k.text_subtle;
-            }
-            let mut e = col().w_full().min_w(0.0).role("heading").level(level.into()).child(inline(
-                content,
-                font,
-                heading_ink,
-                path,
-                labels,
-                handler,
-                href,
-                k,
-            ));
-            let (mt, mb, border, pb) = match level {
-                1 => (4.0, 16.0, true, 8.0),
-                2 => (24.0, 12.0, true, 6.0),
-                3 => (20.0, 8.0, false, 0.0),
-                _ => (16.0, 8.0, false, 0.0),
-            };
-            if border {
-                e = e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().pb(pb);
-            }
-            blocks.push(Block { el: e, mt, mb });
+            blocks.push(ParsedBlock::Heading { level, text: content.to_owned() });
             i += 1;
             continue;
         }
         if is_rule(line) {
-            blocks.push(Block { el: el().w_full().h(1.0).fill(k.hairline).role("separator"), mt: 24.0, mb: 24.0 });
+            blocks.push(ParsedBlock::Rule);
             i += 1;
             continue;
         }
@@ -880,10 +950,7 @@ fn render_blocks(
                 quote.push(strip_quote(lines[i]));
                 i += 1;
             }
-            let inner = render_blocks(&quote.join("\n"), path, k.text_subtle, labels, handler, href, k, ui);
-            let (content, inner_top, inner_bottom) = stack_inner(inner);
-            let e = el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.line).border_layout().pl(16.0).child(content);
-            blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
+            blocks.push(ParsedBlock::Quote(parse_blocks(&quote.join("\n"))));
             continue;
         }
         if list_item_text(line).is_some() {
@@ -898,26 +965,7 @@ fn render_blocks(
                 }
                 i += 1;
             }
-            let mut list = col().w_full().gap(4.0);
-            for (n, item) in items.iter().enumerate() {
-                let text = task_text(item);
-                let content = inline(&text, body(), ink, path, labels, handler, href, k);
-                // A browser draws the dot itself, and sets the numbers in digits of one width.
-                let marker = if ordered {
-                    let digits = tabular(body());
-                    el().pr(3.5).child(plain_text(format!("{}.", n + 1), digits, ink).nowrap().unselectable())
-                } else {
-                    el().pt(9.0).pr(7.5).child(el().size(4.0, 4.0).radius(2.0).fill(ink))
-                };
-                list = list.child(
-                    row()
-                        .w_full()
-                        .items_start()
-                        .child(row().w(20.0).shrink().justify_end().child(marker))
-                        .child(el().min_w(0.0).grow(1.0).shrink().child(content)),
-                );
-            }
-            blocks.push(Block { el: list, mt: 12.0, mb: 12.0 });
+            blocks.push(ParsedBlock::List { ordered, items });
             continue;
         }
         if line.trim_start().starts_with('|') && lines.get(i + 1).is_some_and(|next| is_table_separator(next)) {
@@ -928,7 +976,7 @@ fn render_blocks(
                 rows.push(split_row(lines[i]));
                 i += 1;
             }
-            blocks.push(Block { el: table(&head, &rows, path, labels, handler, href, k, ui), mt: 16.0, mb: 16.0 });
+            blocks.push(ParsedBlock::Table { head, rows });
             continue;
         }
         let mut paragraph: Vec<&str> = Vec::new();
@@ -940,8 +988,112 @@ fn render_blocks(
             paragraph.push(line.trim());
             i += 1;
         }
-        let text = paragraph.join(" ");
-        blocks.push(Block { el: inline(&text, body(), ink, path, labels, handler, href, k), mt: 12.0, mb: 12.0 });
+        blocks.push(ParsedBlock::Paragraph(paragraph.join(" ")));
+    }
+    blocks
+}
+
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
+fn render_blocks(
+    source: &str,
+    path: &str,
+    ink: Color,
+    labels: &Labels,
+    handler: &LinkHandler,
+    href: LinkHref<'_>,
+    k: &Theme,
+    ui: Option<&Ui>,
+) -> Vec<Block> {
+    let parsed = cached_parse_blocks(source);
+    render_parsed_blocks(&parsed, path, ink, labels, handler, href, k, ui)
+}
+
+#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
+fn render_parsed_blocks(
+    parsed: &[ParsedBlock],
+    path: &str,
+    ink: Color,
+    labels: &Labels,
+    handler: &LinkHandler,
+    href: LinkHref<'_>,
+    k: &Theme,
+    ui: Option<&Ui>,
+) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    for block in parsed {
+        match block {
+            ParsedBlock::Code(code) => {
+                blocks.push(Block { el: code_block(code, blocks.len(), ink, labels, k), mt: 16.0, mb: 16.0 });
+            }
+            ParsedBlock::Heading { level, text } => {
+                let level = *level;
+                let font = heading_font(level);
+                let heading_ink = if level == 6 { k.text_subtle } else { ink };
+                let mut e = col().w_full().min_w(0.0).role("heading").level(level.into()).child(inline(
+                    text,
+                    font,
+                    heading_ink,
+                    path,
+                    labels,
+                    handler,
+                    href,
+                    k,
+                ));
+                let (mt, mb, border, pb) = match level {
+                    1 => (4.0, 16.0, true, 8.0),
+                    2 => (24.0, 12.0, true, 6.0),
+                    3 => (20.0, 8.0, false, 0.0),
+                    _ => (16.0, 8.0, false, 0.0),
+                };
+                if border {
+                    e = e.border_sides([0.0, 0.0, 1.0, 0.0], k.hairline).border_layout().pb(pb);
+                }
+                blocks.push(Block { el: e, mt, mb });
+            }
+            ParsedBlock::Rule => {
+                blocks.push(Block { el: el().w_full().h(1.0).fill(k.hairline).role("separator"), mt: 24.0, mb: 24.0 });
+            }
+            ParsedBlock::Quote(inner_parsed) => {
+                let inner = render_parsed_blocks(inner_parsed, path, k.text_subtle, labels, handler, href, k, ui);
+                let (content, inner_top, inner_bottom) = stack_inner(inner);
+                let e =
+                    el().w_full().border_sides([0.0, 0.0, 0.0, 2.0], k.line).border_layout().pl(16.0).child(content);
+                blocks.push(Block { el: e, mt: 16.0_f32.max(inner_top), mb: 16.0_f32.max(inner_bottom) });
+            }
+            ParsedBlock::List { ordered, items } => {
+                let ordered = *ordered;
+                let mut list = col().w_full().gap(4.0);
+                for (n, item) in items.iter().enumerate() {
+                    let text = task_text(item);
+                    let content = inline(&text, body(), ink, path, labels, handler, href, k);
+                    // A browser draws the dot itself, and sets the numbers in digits of one width.
+                    let marker = if ordered {
+                        let digits = tabular(body());
+                        el().pr(3.5).child(plain_text(format!("{}.", n + 1), digits, ink).nowrap().unselectable())
+                    } else {
+                        el().pt(9.0).pr(7.5).child(el().size(4.0, 4.0).radius(2.0).fill(ink))
+                    };
+                    list = list.child(
+                        row()
+                            .w_full()
+                            .items_start()
+                            .child(row().w(20.0).shrink().justify_end().child(marker))
+                            .child(el().min_w(0.0).grow(1.0).shrink().child(content)),
+                    );
+                }
+                blocks.push(Block { el: list, mt: 12.0, mb: 12.0 });
+            }
+            ParsedBlock::Table { head, rows } => {
+                blocks.push(Block { el: table(head, rows, path, labels, handler, href, k, ui), mt: 16.0, mb: 16.0 });
+            }
+            ParsedBlock::Paragraph(text) => {
+                blocks.push(Block {
+                    el: inline(text, body(), ink, path, labels, handler, href, k),
+                    mt: 12.0,
+                    mb: 12.0,
+                });
+            }
+        }
     }
     blocks
 }
@@ -1133,25 +1285,37 @@ fn table(
 ) -> El {
     let columns = head.len();
     let mut sizes = ColumnSizes::new(columns);
-    for (data, header) in std::iter::once((head, true)).chain(rows.iter().map(|row| (row.as_slice(), false))) {
-        for (column, text) in data.iter().enumerate().take(columns) {
+    let head_font = table_font(true);
+    let body_font = table_font(false);
+    let mut head_pieces: Vec<Vec<Piece>> = Vec::with_capacity(columns);
+    for (column, text) in head.iter().enumerate() {
+        let pieces = inline_pieces(text, path, &labels.image);
+        sizes.add(column, inline_min_width(&pieces, head_font), inline_width(&pieces, head_font));
+        head_pieces.push(pieces);
+    }
+    let mut row_pieces: Vec<Vec<Vec<Piece>>> = Vec::with_capacity(rows.len());
+    for data in rows {
+        let mut parsed_row = Vec::with_capacity(columns);
+        for column in 0..columns {
+            let text = data.get(column).map(String::as_str).unwrap_or("");
             let pieces = inline_pieces(text, path, &labels.image);
-            let font = table_font(header);
-            sizes.add(column, inline_min_width(&pieces, font), inline_width(&pieces, font));
+            sizes.add(column, inline_min_width(&pieces, body_font), inline_width(&pieces, body_font));
+            parsed_row.push(pieces);
         }
+        row_pieces.push(parsed_row);
     }
     let mut cells: Vec<El> = Vec::with_capacity(columns * (rows.len() + 1));
-    for (column, cell) in head.iter().enumerate() {
-        let _ = column;
-        let content = table_cell_text(cell, table_font(true), k.text_default, path, labels, handler, href, k);
+    for pieces in &head_pieces {
+        let content =
+            inline_el(pieces, head_font, k.text_default, k, handler, href).wrap().min_w(0.0).grow(1.0).shrink();
         let cell =
             row().items_center().padding(12.0).fill(k.base).border_sides([0.0, 0.0, 1.0, 0.0], k.fill).border_layout();
         cells.push(cell.child(content));
     }
-    for (index, data) in rows.iter().enumerate() {
-        for column in 0..columns {
-            let text = data.get(column).map(String::as_str).unwrap_or("");
-            let content = table_cell_text(text, table_font(false), k.text_default, path, labels, handler, href, k);
+    for (index, parsed_row) in row_pieces.iter().enumerate() {
+        for pieces in parsed_row {
+            let content =
+                inline_el(pieces, body_font, k.text_default, k, handler, href).wrap().min_w(0.0).grow(1.0).shrink();
             let mut cell_el = row().items_center().padding(12.0);
             if index % 2 == 1 {
                 cell_el = cell_el.fill(k.elevated);
@@ -1227,20 +1391,6 @@ pub(super) fn scroll_table(
         }));
     }
     scroll
-}
-
-#[expect(clippy::too_many_arguments, reason = "Markdown rendering passes the link handler and its addresses")]
-fn table_cell_text(
-    text: &str,
-    font: TextStyle,
-    ink: Color,
-    path: &str,
-    labels: &Labels,
-    handler: &LinkHandler,
-    href: LinkHref<'_>,
-    k: &Theme,
-) -> El {
-    inline(text, font, ink, path, labels, handler, href, k).min_w(0.0).grow(1.0).shrink()
 }
 
 fn table_key(path: &str, head: &[String], rows: &[Vec<String>]) -> String {

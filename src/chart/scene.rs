@@ -1,6 +1,7 @@
 //! The lines and bars a time series has on screen, and their way to a new place.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use rune::Color;
 
@@ -24,6 +25,7 @@ impl Mapping {
 }
 
 /// A series as ECharts sees it. The unfinished part of a line is a series of its own.
+#[derive(Clone)]
 pub(crate) struct Strand {
     pub key: Key,
     /// The chart series it belongs to.
@@ -31,13 +33,24 @@ pub(crate) struct Strand {
     pub color: Color,
     /// Whether it is an unfinished end of the series.
     pub unfinished: bool,
-    pub data: Vec<[f64; 2]>,
+    pub data: Rc<[[f64; 2]]>,
+    pub sorted: bool,
 }
 
 impl Strand {
+    pub(crate) fn new(key: Key, series: usize, color: Color, unfinished: bool, data: Rc<[[f64; 2]]>) -> Strand {
+        let sorted = data.windows(2).all(|w| w[0][0] <= w[1][0]);
+        Strand { key, series, color, unfinished, data, sorted }
+    }
+
     /// The point at exactly `time`.
     pub(crate) fn at(&self, time: f64) -> Option<[f64; 2]> {
-        self.data.iter().copied().find(|point| point[0] == time)
+        if self.sorted {
+            let i = self.data.partition_point(|point| point[0] < time);
+            self.data.get(i).copied().filter(|point| point[0] == time)
+        } else {
+            self.data.iter().copied().find(|point| point[0] == time)
+        }
     }
 }
 
@@ -152,10 +165,7 @@ impl Scene {
             }
         }
         state.leaving.retain(|(_, _, fade)| fade.end() > now);
-        // This build already draws the final frame. Re-arming an elapsed deadline
-        // would make every subsequent poll request that same frame again.
-        let end = if started.is_some() { state.end() } else { 0.0 };
-        self.until.set(if end > now { end } else { 0.0 });
+        self.until.arm(if started.is_some() { state.end() } else { 0.0 }, now);
         state.view(strands, now)
     }
 

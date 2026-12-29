@@ -391,19 +391,19 @@ impl Table {
         let head_ink = if compact { k.text_strong } else { k.text_default };
         let head_py = if compact { 8.0 } else { 12.0 };
         let head_font = weight(BASE, 600.0);
-        for (c, column) in columns.iter().enumerate() {
-            let mut cell = match &column.head {
+        let col_count = columns.len();
+        let mut col_meta: Vec<(bool, Edge, Option<StickySide>)> = Vec::with_capacity(col_count);
+        for (c, column) in columns.into_iter().enumerate() {
+            let align = column.align;
+            let sticky = column.sticky;
+            let is_check = matches!(&column.head, Head::Check(_));
+            col_meta.push((is_check, align, sticky));
+            let has_resize = column.resize.is_some();
+            let mut cell = match column.head {
                 Head::Check(check) => {
                     let control = check_control(check.checked, check.mixed, check.disabled, k);
                     let clickable = check_target(control, check.disabled);
-                    let cb = checkbox(
-                        check.checked,
-                        check.mixed,
-                        check.disabled,
-                        check.label.clone(),
-                        check.toggle.clone(),
-                        clickable,
-                    );
+                    let cb = checkbox(check.checked, check.mixed, check.disabled, check.label, check.toggle, clickable);
                     el().role("columnheader")
                         .fill(head_bg)
                         .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
@@ -412,7 +412,7 @@ impl Table {
                         .child(cb.w_full())
                 }
                 Head::Text(title) => {
-                    let words = say(title.clone(), head_font, head_ink);
+                    let words = say(title, head_font, head_ink);
                     let mut cell = row()
                         .items_center()
                         .px(12.0)
@@ -422,12 +422,12 @@ impl Table {
                         .border_layout()
                         .role("columnheader")
                         .child(words);
-                    cell = match column.align {
+                    cell = match align {
                         Edge::Start => cell,
                         Edge::Center => cell.justify_center(),
                         Edge::End => cell.justify_end(),
                     };
-                    if column.resize.is_some() {
+                    if has_resize {
                         cell = cell.hover_group_pointer();
                     }
                     cell
@@ -441,20 +441,20 @@ impl Table {
                         .border_sides([0.0, 0.0, 1.0, 0.0], k.fill)
                         .border_layout()
                         .role("columnheader")
-                        .child(content.clone());
-                    cell = match column.align {
+                        .child(content);
+                    cell = match align {
                         Edge::Start => cell,
                         Edge::Center => cell.justify_center(),
                         Edge::End => cell.justify_end(),
                     };
-                    if column.resize.is_some() {
+                    if has_resize {
                         cell = cell.hover_group_pointer();
                     }
                     cell
                 }
             };
-            if let Some(side) = column.sticky {
-                cell = sticky_shell(cell, side, head_bg, if column.resize.is_some() { 3 } else { 2 });
+            if let Some(side) = sticky {
+                cell = sticky_shell(cell, side, head_bg, if has_resize { 3 } else { 2 });
                 if sticky_header {
                     cell = cell.sticky_top(0.0);
                 }
@@ -462,7 +462,7 @@ impl Table {
                 cell = cell.sticky_top(0.0).paint_order(1);
             }
             if let Some(handle) = &column.resize {
-                cell = cell.paint_order(if column.sticky.is_some() { 3 } else { 1 }).child(handle.build(k));
+                cell = cell.paint_order(if sticky.is_some() { 3 } else { 1 }).child(handle.build(k));
             }
             grid = grid.child(cell.grid_place(c, 1, 0, 1));
         }
@@ -482,29 +482,27 @@ impl Table {
                     .focusable(true)
                     .press_on_return()
                     .on_press(TxHandler(press.0.clone()))
-                    .grid_place(0, columns.len(), r, 1);
+                    .grid_place(0, col_count, r, 1);
                 grid = grid.child(row_hit);
             }
             let cell_bg = if press.is_some() { Color::TRANSPARENT } else { bg };
             let mut cells = cells.into_iter();
-            for (c, column) in columns.iter().enumerate() {
+            for (c, &(is_check, align, sticky)) in col_meta.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
-                let cell = match &column.head {
-                    Head::Check(_) => el().role("cell").fill(cell_bg).items_center().child(content.w_full()),
-                    Head::Text(_) | Head::Own(_) => {
-                        let mut cell = row().items_center().padding(12.0).fill(cell_bg).role("cell").child(content);
-                        if press.is_some() {
-                            cell = cell.unselectable();
-                        }
-                        cell = match column.align {
-                            Edge::Start => cell,
-                            Edge::Center => cell.justify_center(),
-                            Edge::End => cell.justify_end(),
-                        };
-                        cell
+                let cell = if is_check {
+                    el().role("cell").fill(cell_bg).items_center().child(content.w_full())
+                } else {
+                    let mut cell = row().items_center().padding(12.0).fill(cell_bg).role("cell").child(content);
+                    if press.is_some() {
+                        cell = cell.unselectable();
+                    }
+                    match align {
+                        Edge::Start => cell,
+                        Edge::Center => cell.justify_center(),
+                        Edge::End => cell.justify_end(),
                     }
                 };
-                let cell = match column.sticky {
+                let cell = match sticky {
                     Some(side) => sticky_shell(cell, side, bg, 1),
                     None => cell,
                 };
@@ -514,10 +512,10 @@ impl Table {
         if let Some(cells) = footer {
             let r = body_rows + 1;
             let mut cells = cells.into_iter();
-            for (c, column) in columns.iter().enumerate() {
+            for (c, &(_, align, _)) in col_meta.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
                 let mut cell = row().items_center().padding(12.0).fill(Color::TRANSPARENT).role("cell").child(content);
-                cell = match column.align {
+                cell = match align {
                     Edge::Start => cell,
                     Edge::Center => cell.justify_center(),
                     Edge::End => cell.justify_end(),

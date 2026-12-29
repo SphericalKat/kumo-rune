@@ -20,11 +20,11 @@ use crate::{Theme, Ui};
 const BAR_SHARE: f32 = 0.69;
 
 fn label_style(bold: bool) -> TextStyle {
-    crate::chart::maps::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
+    crate::chart::arial(12.0, if bold { 700.0 } else { 400.0 }, 12.0)
 }
 
 fn label_text(words: impl Into<String>, bold: bool, color: Color) -> El {
-    crate::chart::maps::arial_text(words, label_style(bold), color)
+    crate::chart::arial_text(words, label_style(bold), color)
 }
 
 /// Visual style of each series.
@@ -477,7 +477,7 @@ impl<'a> TimeseriesChart<'a> {
             let first = out.iter().filter(|other| other.key.0 == s.name).count();
             if let Some(unfinished) = self.dropped.get(series).copied().flatten() {
                 let key = (s.name.clone(), first);
-                out.push(Strand { key, series, color: s.color, unfinished, data: s.data.clone() });
+                out.push(Strand::new(key, series, s.color, unfinished, s.data.clone().into()));
                 continue;
             }
             let line = self.kind == ChartKind::Line;
@@ -490,14 +490,14 @@ impl<'a> TimeseriesChart<'a> {
             let complete = complete_points(&s.data, &before, &after);
             let ends = [before, after].into_iter().filter(|part| !part.is_empty());
             for (i, data) in std::iter::once(complete).chain(ends).enumerate() {
-                out.push(Strand { key: (s.name.clone(), first + i), series, color: s.color, unfinished: i > 0, data });
+                out.push(Strand::new((s.name.clone(), first + i), series, s.color, i > 0, data.into()));
             }
         }
         out
     }
 
     /// Brings back the series that new data dropped. ECharts merges new data into the old and goes on drawing them.
-    fn keep_dropped(&mut self, mem: &crate::ui::ChartMemory) {
+    fn keep_dropped(&mut self, mem: &crate::ui::ChartMemory) -> Rc<[Strand]> {
         let fresh = self.strands();
         let old = mem.held.take();
         let origins = continued(old.iter().map(|strand| &strand.key), &fresh);
@@ -518,13 +518,18 @@ impl<'a> TimeseriesChart<'a> {
                 }
                 self.hidden.push(mem.scene.showed(&strand.key.0) == Some(false));
                 self.dropped.push(Some(strand.unfinished));
-                self.data.push(TimeseriesData { name: strand.key.0, data: strand.data, color: strand.color });
+                self.data.push(TimeseriesData { name: strand.key.0, data: strand.data.to_vec(), color: strand.color });
             }
             for series in 0..own.len() {
                 place(self, series);
             }
+            let next = self.strands();
+            mem.held.replace(next.clone());
+            Rc::from(next)
+        } else {
+            mem.held.replace(fresh.clone());
+            Rc::from(fresh)
         }
-        mem.held.replace(self.strands());
     }
 
     pub fn build(mut self, k: &Theme) -> El {
@@ -540,7 +545,7 @@ impl<'a> TimeseriesChart<'a> {
             return self.build_loading(k, &key, &lens, now);
         }
 
-        if let Some(mem) = loaded {
+        let strands = if let Some(mem) = loaded {
             let pointed = mem.hover.get();
             let switched = mem.scheme(crate::ui::ThemeStamp::of(k), now);
             // Kumo draws this tooltip itself, so it stays as it was until the pointer moves.
@@ -552,8 +557,10 @@ impl<'a> TimeseriesChart<'a> {
             if mem.loading.get() {
                 mem.held.take();
             }
-            self.keep_dropped(mem);
-        }
+            self.keep_dropped(mem)
+        } else {
+            Rc::from(self.strands())
+        };
         let hover = loaded.and_then(|m| m.hover.get());
         let brush = loaded.and_then(|m| m.brush.get());
         let undotted = loaded.and_then(|m| m.undotted);
@@ -568,7 +575,6 @@ impl<'a> TimeseriesChart<'a> {
         let layout =
             Layout::new(&self, &visible, width, height, axis_text, axis_line, grid_line, marker_label_bg, k.dark);
         let highlight = self.highlighted.as_ref().and_then(|name| self.data.iter().position(|s| s.name == *name));
-        let strands = Rc::new(self.strands());
         let on_axis = hover.is_some_and(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
         let marker = hover.and_then(|h| match h.target {
             crate::ui::ChartTarget::Marker(index) => Some(index),
@@ -656,10 +662,21 @@ impl<'a> TimeseriesChart<'a> {
         let boundary = self.tooltip_boundary;
         let axis_hover = hover.filter(|h| matches!(h.target, crate::ui::ChartTarget::Axis));
 
+        let stale = loaded.and_then(|m| m.stale.get());
+        let tip = if let Some(mem) = loaded
+            && let Some(h) = hover.or(stale)
+        {
+            Some(build_tooltip(&self, &layout, h, mem, k, origin, viewport, follow, boundary))
+        } else {
+            None
+        };
+        let shared_data: Rc<[TimeseriesData]> = Rc::from(std::mem::take(&mut self.data));
+        let shared_vis: Rc<[bool]> = Rc::from(visible);
+
         let l = Rc::clone(&layout);
-        let data = self.data.clone();
-        let thresholds = self.thresholds.clone();
-        let vis = visible.clone();
+        let data = Rc::clone(&shared_data);
+        let thresholds = std::mem::take(&mut self.thresholds);
+        let vis = Rc::clone(&shared_vis);
         let drawn = Rc::clone(&strands);
         let lshape = Rc::clone(&layout);
         let dot_halo = k.chart.pie_halo;
@@ -700,49 +717,61 @@ impl<'a> TimeseriesChart<'a> {
             root = root.child(mem.canvas().pixel_snap(false).shape_with(shape).children(words));
         }
 
-        let stale = loaded.and_then(|m| m.stale.get());
-        if let Some(mem) = loaded
-            && let Some(h) = hover.or(stale)
-        {
-            let tip = build_tooltip(&self, &layout, h, mem, k, origin, viewport, follow, boundary);
+        if let Some(tip) = tip {
             root = root.child(tip);
         }
 
         // Layout and entry animation.
         let lens_layout = Rc::clone(&lens);
         let key_layout = key.clone();
-        root = root.on_layout_handler(rune::LayoutHandler::from_erased(
-            move |mut s: StateAccess<'_>, rect: [f32; 4], tx: &mut Tx| {
-                let ui = lens_layout(s.reborrow());
-                let clock = tx.clock();
-                ui.now = clock;
-                let c = ui.charts.entry(key_layout.clone()).or_default();
-                c.place(rect);
-                c.enter(clock, ENTER_SECONDS);
-            },
-        ));
+        let lens_unmount = Rc::clone(&lens);
+        let key_unmount = key.clone();
+        root = root
+            .on_layout_handler(rune::LayoutHandler::from_erased(
+                move |mut s: StateAccess<'_>, rect: [f32; 4], tx: &mut Tx| {
+                    let ui = lens_layout(s.reborrow());
+                    let clock = tx.clock();
+                    ui.now = clock;
+                    let c = ui.charts.entry(key_layout.clone()).or_default();
+                    let changed = c.place(rect) | c.enter(clock, ENTER_SECONDS);
+                    if !changed {
+                        tx.live_only();
+                    }
+                },
+            ))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                if let Some(c) = lens_unmount(s.reborrow()).charts.get_mut(&key_unmount) {
+                    c.unmount();
+                }
+                tx.live_only();
+            }));
 
         // Pointer hover and emphasis.
         let lh = Rc::clone(&layout);
         let lens_hover = Rc::clone(&lens);
         let key_hover = key.clone();
-        let data_hover = self.data.clone();
-        let vis_hover = visible.clone();
-        let markers_hover = self.markers.clone();
+        let data_hover = Rc::clone(&shared_data);
+        let vis_hover = Rc::clone(&shared_vis);
+        let markers_hover = std::mem::take(&mut self.markers);
         let strands_hover = Rc::clone(&strands);
         root = root.on_pointer_move_local_handler(PointerHandler::from_erased(
             move |mut s: StateAccess<'_>, ev: PointerEvent, tx: &mut Tx| {
                 let ui = lens_hover(s.reborrow());
                 let c = ui.charts.entry(key_hover.clone()).or_default();
+                let mut changed = false;
                 if c.stale.get().is_some() {
                     c.undotted = None;
+                    changed = true;
                 }
                 let m = nearest_marker(&lh, &markers_hover, ev.x, ev.y);
                 let g = lh.grid;
                 let inside = g.contains(ev.x, ev.y);
                 if m.is_none() && !inside {
-                    c.glows.get_mut().go(None, None, &strands_hover);
-                    c.point_at(None);
+                    changed |= c.glows.get_mut().go(None, None, &strands_hover);
+                    changed |= c.point_at(None);
+                    if !changed {
+                        tx.live_only();
+                    }
                     return;
                 }
                 let target = match m {
@@ -770,13 +799,18 @@ impl<'a> TimeseriesChart<'a> {
         ));
         let lens_leave = Rc::clone(&lens);
         let key_leave = key.clone();
-        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+        root = root.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
             if !on {
                 let ui = lens_leave(s.reborrow());
-                let c = ui.charts.entry(key_leave.clone()).or_default();
-                c.glows.get_mut().leave();
-                c.point_at(None);
+                if let Some(c) = ui.charts.get_mut(&key_leave) {
+                    let changed = c.glows.get_mut().leave() | c.point_at(None);
+                    if !changed {
+                        tx.live_only();
+                    }
+                    return;
+                }
             }
+            tx.live_only();
         }));
 
         // ECharts shows a hand over its bars, and the arrow over its lines.
@@ -789,9 +823,9 @@ impl<'a> TimeseriesChart<'a> {
             let lens_drag = Rc::clone(&lens);
             let key_drag = key.clone();
             let lc2 = Rc::clone(&layout);
-            let data_drag = self.data.clone();
+            let data_drag = Rc::clone(&shared_data);
             let strands_drag = Rc::clone(&strands);
-            let vis_drag = visible.clone();
+            let vis_drag = Rc::clone(&shared_vis);
             let range2 = self.on_time_range_change.clone();
             root = root.cursor(Cursor::Crosshair).on_drag_handler(rune::DragHandler::from_erased(
                 move |mut s: StateAccess<'_>, drag: &mut Drag, tx: &mut Tx| {
@@ -851,6 +885,8 @@ impl<'a> TimeseriesChart<'a> {
             move |[w, h]: [f32; 2], _scale: f32| -> rune::Shape { loading_shape(w, h, bar, color, dark, phase) };
         let lens_layout = Rc::clone(lens);
         let key_layout = key.to_owned();
+        let lens_unmount = Rc::clone(lens);
+        let key_unmount = key.to_owned();
         el().key(key.to_owned())
             .w_full()
             .h(height)
@@ -864,10 +900,18 @@ impl<'a> TimeseriesChart<'a> {
                     let clock = tx.clock();
                     ui.now = clock;
                     let c = ui.charts.entry(key_layout.clone()).or_default();
-                    c.place(rect);
-                    c.load(clock, still);
+                    let changed = c.place(rect) | c.load(clock, still);
+                    if !changed {
+                        tx.live_only();
+                    }
                 },
             ))
+            .on_unmount_handler(rune::TxHandler::from_erased(move |mut s, tx| {
+                if let Some(c) = lens_unmount(s.reborrow()).charts.get_mut(&key_unmount) {
+                    c.unmount();
+                }
+                tx.live_only();
+            }))
     }
 }
 
@@ -1017,6 +1061,7 @@ struct Layout {
     thresholds: Vec<TimeseriesThreshold>,
     marker_label_y: Vec<f32>,
     threshold_y: Vec<f32>,
+    sorted: Vec<bool>,
 }
 
 impl Layout {
@@ -1036,11 +1081,17 @@ impl Layout {
         // Visible data extents.
         let mut xmin = f64::INFINITY;
         let mut xmax = f64::NEG_INFINITY;
+        let mut sorted = vec![true; chart.data.len()];
         for (i, s) in chart.data.iter().enumerate() {
             if !visible.get(i).copied().unwrap_or(true) {
                 continue;
             }
+            let mut prev_x = f64::NEG_INFINITY;
             for p in &s.data {
+                if !matches!(p[0].partial_cmp(&prev_x), Some(std::cmp::Ordering::Greater | std::cmp::Ordering::Equal)) {
+                    sorted[i] = false;
+                }
+                prev_x = p[0];
                 xmin = xmin.min(p[0]);
                 xmax = xmax.max(p[0]);
             }
@@ -1245,6 +1296,7 @@ impl Layout {
             thresholds: chart.thresholds.clone(),
             marker_label_y,
             threshold_y,
+            sorted,
         }
     }
 
@@ -1283,10 +1335,27 @@ impl Layout {
             if !visible.get(i).copied().unwrap_or(true) {
                 continue;
             }
-            for p in &s.data {
-                let dx = (self.map_x(p[0]) - px).abs();
-                if best.is_none_or(|(bd, _)| dx < bd) {
-                    best = Some((dx, p[0]));
+            if self.sorted.get(i).copied().unwrap_or(false) {
+                let idx = s.data.partition_point(|p| self.map_x(p[0]) < px);
+                if idx > 0 {
+                    let ts = s.data[idx - 1][0];
+                    let dx = (self.map_x(ts) - px).abs();
+                    if best.is_none_or(|(bd, _)| dx < bd) {
+                        best = Some((dx, ts));
+                    }
+                }
+                if let Some(p) = s.data.get(idx) {
+                    let dx = (self.map_x(p[0]) - px).abs();
+                    if best.is_none_or(|(bd, _)| dx < bd) {
+                        best = Some((dx, p[0]));
+                    }
+                }
+            } else {
+                for p in &s.data {
+                    let dx = (self.map_x(p[0]) - px).abs();
+                    if best.is_none_or(|(bd, _)| dx < bd) {
+                        best = Some((dx, p[0]));
+                    }
                 }
             }
         }
@@ -1323,8 +1392,8 @@ impl Layout {
         let (across, down) = marks.split_at(self.y_ticks.len().min(marks.len()));
         for (t, &[y, _, left, _]) in self.y_ticks.iter().zip(across) {
             let style = label_style(false);
-            let w = crate::chart::maps::measure_text(&t.label, style);
-            let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
+            let w = crate::chart::measure_text(&t.label, style);
+            let text = crate::chart::arial_text(t.label.clone(), style, self.axis_text);
             out.push(right_aligned(text, left - 15.0, y, w + 24.0));
         }
         for (t, &[x, _, bottom, _]) in self.x_ticks.iter().zip(down) {
@@ -1332,14 +1401,14 @@ impl Layout {
                 continue;
             }
             let style = label_style(t.bold);
-            let w = crate::chart::maps::measure_text(&t.label, style);
-            let text = crate::chart::maps::arial_text(t.label.clone(), style, self.axis_text);
+            let w = crate::chart::measure_text(&t.label, style);
+            let text = crate::chart::arial_text(t.label.clone(), style, self.axis_text);
             out.push(centered(text, x, bottom + 14.0, w + 24.0));
         }
         if let Some(name) = &self.x_name {
             let style = label_style(false);
-            let w = crate::chart::maps::measure_text(name, style);
-            let text = crate::chart::maps::arial_text(name.clone(), style, self.axis_text);
+            let w = crate::chart::measure_text(name, style);
+            let text = crate::chart::arial_text(name.clone(), style, self.axis_text);
             out.push(centered(text, self.grid.x + self.grid.w / 2.0, self.h - 11.0, w + 24.0));
         }
         if let Some(name) = &self.y_name {
@@ -1349,8 +1418,8 @@ impl Layout {
         for (t, y) in self.thresholds.iter().zip(&self.threshold_y) {
             if let Some(label) = &t.label {
                 let style = label_style(false);
-                let w = crate::chart::maps::measure_text(label, style);
-                let text = crate::chart::maps::arial_text(label.clone(), style, t.color);
+                let w = crate::chart::measure_text(label, style);
+                let text = crate::chart::arial_text(label.clone(), style, t.color);
                 out.push(right_aligned(text, self.grid.right() - 5.0, *y - 11.0, w + 24.0));
             }
         }
@@ -1363,8 +1432,8 @@ impl Layout {
             let color = c.color.unwrap_or(self.axis_text);
             let bg = self.marker_label_bg;
             let style = label_style(false);
-            let w = crate::chart::maps::measure_text(label, style);
-            let text = crate::chart::maps::arial_text(label.clone(), style, color);
+            let w = crate::chart::measure_text(label, style);
+            let text = crate::chart::arial_text(label.clone(), style, color);
             let card = col()
                 .rotate(-PI / 2.0)
                 .px(4.0)
@@ -2148,9 +2217,20 @@ fn precision_of(val: f64) -> i32 {
     }
 }
 
+const POW10: [f64; 16] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15];
+
 fn round_to(x: f64, precision: i32) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
     let p = precision.clamp(0, 15) as usize;
-    format!("{:.*}", p, x).parse::<f64>().unwrap_or(x)
+    let factor = POW10[p];
+    let scaled = x * factor;
+    if !scaled.is_finite() {
+        return x;
+    }
+    let rounded = scaled.round() / factor;
+    if rounded == 0.0 { 0.0 } else { rounded }
 }
 
 fn value_ticks(

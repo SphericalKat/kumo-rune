@@ -767,14 +767,22 @@ impl<'a> LayerDialog<'a> {
         // On a phone the sheet slides in under a resting pointer: Kumo's bar waits for a move there. On desktop the dialog opens in place under it.
         let body_view = if desktop {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            body_view.on_hover_change_handler(BoolHandler::from_erased(move |s, on, _| lens(s).set_bar_hover(&key, on)))
+            body_view.on_hover_change_handler(BoolHandler::from_erased(move |s, on, tx| {
+                if !lens(s).set_bar_hover(&key, on) {
+                    tx.live_only();
+                }
+            }))
         } else {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let enter = PointerHandler::from_erased(move |s, _, _| lens(s).set_bar_hover(&key, true));
+            let enter = PointerHandler::from_erased(move |s, _, tx| {
+                if !lens(s).set_bar_hover(&key, true) {
+                    tx.live_only();
+                }
+            });
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let leave = BoolHandler::from_erased(move |s, on, _| {
-                if !on {
-                    lens(s).set_bar_hover(&key, false);
+            let leave = BoolHandler::from_erased(move |s, on, tx| {
+                if on || !lens(s).set_bar_hover(&key, false) {
+                    tx.live_only();
                 }
             });
             body_view.on_pointer_move_local_handler(enter).on_hover_change_handler(leave)
@@ -1011,6 +1019,7 @@ fn scrollbar(ui: &Ui, key: &str, k: &Theme) -> Option<El> {
             }
             let at = ((d.y - 1.0 - d.data) / room).clamp(0.0, 1.0);
             tx.scroll_to_instant(viewport_key.clone(), 0.0, at * max);
+            tx.live_only();
         }))
         .child(still(thumb));
     Some(bar)

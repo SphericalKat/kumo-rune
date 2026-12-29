@@ -472,6 +472,7 @@ fn picture(entry: &Rc<MediaEntry>, input: &PreviewInput, k: &Theme) -> El {
         PointerHandler::from_erased(move |_s, _p, tx| {
             entry.moved.set(true);
             poke(tx);
+            tx.live_only();
         })
     };
     let band = col().key(format!("{}-band", entry.key)).w_full().h(VIDEO_BAND).children([

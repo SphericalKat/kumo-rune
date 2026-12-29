@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use rune::{
@@ -830,27 +831,33 @@ impl<'a> Select<'a> {
                 .map(|o| OptMeta { id: o.id.clone(), label: o.label.clone(), disabled: o.disabled })
                 .collect(),
         );
-        let selected_index = opts.iter().position(|o| selected.contains(&o.id));
+        let selected_set: Option<HashSet<&str>> =
+            (selected.len() > 1).then(|| selected.iter().map(String::as_str).collect());
+        let is_id_selected = |id: &str| match &selected_set {
+            Some(set) => set.contains(id),
+            None => selected.first().is_some_and(|s| s == id),
+        };
+        let selected_index = opts.iter().position(|o| is_id_selected(&o.id));
         let off = self.disabled || self.loading;
         let open = self.state.is_open() && !off;
         let ui_handle = self.ui;
-        let remembered = ui_handle.and_then(|ui| ui.selects.get(&key).cloned());
-        let pointer_focus = remembered.as_ref().is_some_and(|m| m.pointer_focus) && !off;
-        let keyboard_focus = remembered.as_ref().is_some_and(|m| m.keyboard_focus) && !off;
-        let initial_ring = remembered.as_ref().is_some_and(|m| m.keyboard_focus || m.by_key);
+        let remembered = ui_handle.and_then(|ui| ui.selects.get(&key));
+        let pointer_focus = remembered.is_some_and(|m| m.pointer_focus) && !off;
+        let keyboard_focus = remembered.is_some_and(|m| m.keyboard_focus) && !off;
+        let initial_ring = remembered.is_some_and(|m| m.keyboard_focus || m.by_key);
         let highlight = if open {
-            match &remembered {
+            match remembered {
                 Some(m) if m.active => m.highlight,
                 _ => selected_index,
             }
         } else {
             None
         };
-        let anchor_rect = remembered.as_ref().and_then(|m| m.anchor);
+        let anchor_rect = remembered.and_then(|m| m.anchor);
         // Kumo's list is at least as wide as its anchor. The width of an anchor by key is read from the layout.
         let anchor_width = match &self.anchor {
             Some(Anchor::Rect(rect)) => Some(rect[2]),
-            Some(Anchor::Key(_)) => remembered.as_ref().and_then(|m| m.element).map(|r| r[2]).or(self.width),
+            Some(Anchor::Key(_)) => remembered.and_then(|m| m.element).map(|r| r[2]).or(self.width),
             None => anchor_rect.map(|r| r[2]).or(self.width),
         };
         let name = self.name.clone().or_else(|| self.label.clone()).unwrap_or_else(|| self.placeholder.clone());
@@ -883,9 +890,9 @@ impl<'a> Select<'a> {
             if !has_selection && !self.multiple { self.placeholder.clone() } else { render(&selected) }
         } else if has_selection {
             if self.multiple {
-                opts.iter().filter(|o| selected.contains(&o.id)).map(|o| o.label.clone()).collect::<Vec<_>>().join(", ")
+                opts.iter().filter(|o| is_id_selected(&o.id)).map(|o| o.label.clone()).collect::<Vec<_>>().join(", ")
             } else {
-                opts.iter().find(|o| selected.contains(&o.id)).map(|o| o.label.clone()).unwrap_or_default()
+                opts.iter().find(|o| is_id_selected(&o.id)).map(|o| o.label.clone()).unwrap_or_default()
             }
         } else {
             self.placeholder.clone()
@@ -932,7 +939,7 @@ impl<'a> Select<'a> {
             trigger = trigger.focus_ring_always();
         }
         // The scrim takes the pointer from the trigger while the list is open.
-        let hovered = open && remembered.as_ref().is_some_and(|m| m.over_trigger);
+        let hovered = open && remembered.is_some_and(|m| m.over_trigger);
         if self.bare {
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
             trigger = if off { trigger } else { press_fill_feel(trigger.hover_fill(k.tint), k.interact) };
@@ -956,12 +963,17 @@ impl<'a> Select<'a> {
             trigger = trigger.fill(k.tint);
         }
         let over = wiring.clone();
-        trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+        trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
+            let mut changed = false;
             over.set_mem(s.reborrow(), |mem| {
-                if !mem.active {
+                if !mem.active && mem.over_trigger != on {
                     mem.over_trigger = on;
+                    changed = true;
                 }
             });
+            if !changed {
+                tx.live_only();
+            }
         }));
         if off {
             trigger = trigger.focusable(false).disabled(true);
@@ -990,12 +1002,16 @@ impl<'a> Select<'a> {
         }
         if self.ui.is_some() {
             let measure = wiring.clone();
-            trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+            trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
                 if let Some(ui) = &measure.ui {
                     let mem = (ui)(s.reborrow()).selects.entry(measure.key.clone()).or_default();
                     if mem.anchor != Some(rect) {
                         mem.anchor = Some(rect);
+                    } else {
+                        tx.live_only();
                     }
+                } else {
+                    tx.live_only();
                 }
             }));
         }
@@ -1010,12 +1026,16 @@ impl<'a> Select<'a> {
             let (element, key) = (element.clone(), wiring.key.clone());
             anchor = anchor.on_layout_any(move |_, tx| {
                 let (ui, key) = (Rc::clone(&ui), key.clone());
-                tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+                tx.read_layout_erased(element.clone(), move |mut s, rect, tx| {
                     if let Some(r) = rect {
                         let mem = (ui)(s.reborrow()).selects.entry(key.clone()).or_default();
                         if mem.element != Some(r) {
                             mem.element = Some(r);
+                        } else {
+                            tx.live_only();
                         }
+                    } else {
+                        tx.live_only();
                     }
                 });
             });
@@ -1050,6 +1070,8 @@ impl<'a> Select<'a> {
                         if is_click_release(d) {
                             tx.focus(anchor_key.clone(), false);
                             press.press_trigger(s);
+                        } else {
+                            tx.live_only();
                         }
                     },
                 ))
@@ -1101,7 +1123,7 @@ impl<'a> Select<'a> {
                 }
             }
 
-            let is_selected = selected.contains(&opt.id);
+            let is_selected = is_id_selected(&opt.id);
             let is_highlighted = highlight == Some(i);
             let disabled = opt.disabled;
             let base = row()
@@ -1141,7 +1163,7 @@ impl<'a> Select<'a> {
                 .tab_index(-1)
                 .focus_ring(2.0, -2.0, k.brand);
             if disabled {
-                line = line.keyboard_focus_only().on_press(TxHandler::from_erased(|_, _| {}));
+                line = line.keyboard_focus_only().on_press(TxHandler::from_erased(|_, tx| tx.live_only()));
             } else {
                 let press = wiring.clone();
                 line = line.on_press(TxHandler::from_erased(move |mut s, tx| {
@@ -1160,6 +1182,8 @@ impl<'a> Select<'a> {
                             hover.highlight_option(s.reborrow(), i);
                             hover.set_mem(s.reborrow(), |mem| ring = mem.by_key);
                             tx.focus(row_key.clone(), ring);
+                        } else {
+                            tx.live_only();
                         }
                     } else if hover.highlight_on_hover
                         && hover.is_open(s.reborrow())
@@ -1176,14 +1200,20 @@ impl<'a> Select<'a> {
                             });
                             hover.report(s.reborrow(), old, None);
                             tx.focus(list_panel.clone(), ring);
+                        } else {
+                            tx.live_only();
                         }
+                    } else {
+                        tx.live_only();
                     }
                 }));
             }
             let focus = wiring.clone();
-            line = line.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            line = line.on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
                 if on {
                     focus.highlight_option(s.reborrow(), i);
+                } else {
+                    tx.live_only();
                 }
             }));
             if highlight == Some(i) && open {
@@ -1222,7 +1252,7 @@ impl<'a> Select<'a> {
             .instant_entrances()
             .child_exit(Transition::none())
             .transition(Transition::none())
-            .on_hover_change_any(|_, _| {})
+            .on_hover_change_any(|_, tx| tx.live_only())
             .child(list);
         let min_width = match self.menu_min {
             Some(points) => Some(points),
@@ -1233,7 +1263,7 @@ impl<'a> Select<'a> {
         }
         if highlight.is_none() {
             surface = surface.autofocus();
-            if remembered.as_ref().is_some_and(|m| m.by_key) {
+            if remembered.is_some_and(|m| m.by_key) {
                 surface = browser_outline(surface, 8.0, true, k);
             }
         }
@@ -1255,12 +1285,17 @@ impl<'a> Select<'a> {
             );
         }
         let list_rect = wiring.clone();
-        surface = surface.on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
+        surface = surface.on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+            let mut changed = false;
             list_rect.set_mem(s, |mem| {
                 if mem.list != Some(rect) {
                     mem.list = Some(rect);
+                    changed = true;
                 }
             });
+            if !changed {
+                tx.live_only();
+            }
         }));
         // Focus that leaves the list, such as by Tab, closes it. Focus that moves between its rows does not.
         let (left, panel, rows) = (wiring.clone(), content_key(&key), format!("{}-option-", wiring.key));
@@ -1269,6 +1304,8 @@ impl<'a> Select<'a> {
             let inside = tx.focused().is_some_and(|f| f == left_panel || f.starts_with(rows.as_str()));
             if !inside {
                 left.close(s);
+            } else {
+                tx.live_only();
             }
         }));
         let keys = wiring.clone();
@@ -1292,7 +1329,7 @@ impl<'a> Select<'a> {
         // A modal list takes focus on open, so the trigger shows no ring. The highlighted row gets it, with its ring after
         // a key, and the list itself only when no row is highlighted.
         // Without a `Ui`, no memory says how the list opened, so the ring of the trigger decides.
-        let opened_by_key = remembered.as_ref().map(|m| m.by_key);
+        let opened_by_key = remembered.map(|m| m.by_key);
         let has_row = highlight.is_some();
         let (modal, focus) = (self.modal, highlight.map_or_else(|| panel.clone(), |i| wiring.option_key(i)));
         let (open, shut) = (wiring.open_change_complete.clone(), wiring.open_change_complete.clone());

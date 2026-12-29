@@ -1629,10 +1629,16 @@ fn day_cell(
             .on_press(TxHandler::from_erased(move |mut s, _| {
                 press.select(s.reborrow(), date);
             }))
-            .on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+            .on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
                 if on {
                     let st = (focus.lens)(s.reborrow());
-                    st.focused = date;
+                    if st.focused != date {
+                        st.focused = date;
+                    } else {
+                        tx.live_only();
+                    }
+                } else {
+                    tx.live_only();
                 }
             }))
             .on_key_handler(KeyHandler::from_erased(move |mut s, ev, tx| keys.key_move(s.reborrow(), tx, date, ev)));

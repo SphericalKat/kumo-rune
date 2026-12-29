@@ -201,7 +201,9 @@ impl MenuIcon {
         if moving {
             self.clock = clock;
             self.live.set(self.shape());
-            tx.wake_at(clock);
+            if self.folds.iter().any(|fold| fold.from != fold.to && clock < fold.start + fold.seconds) {
+                tx.wake_at(clock);
+            }
         }
     }
 
@@ -213,6 +215,7 @@ impl MenuIcon {
             let clock = tx.clock();
             s.menu_icon.hover(inside, clock);
             tx.wake_at(clock);
+            tx.live_only();
         })
     }
 

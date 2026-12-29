@@ -1,10 +1,10 @@
 //! Plain code view and language mapping.
 
-use rune::{El, Span, TextStyle, col, el, row};
+use rune::{El, TextStyle, col, el, row};
 
 use super::markdown::plain_text;
 use super::types::RenderCodeInput;
-use crate::code::highlight_colors;
+use crate::code::highlight_spans;
 use crate::{CodeLang, Theme};
 
 /// The viewer highlights at most this many lines. Longer files use the plain table.
@@ -114,12 +114,14 @@ fn plain_table(lines: &[String], k: &Theme) -> El {
 }
 
 fn highlighted(code: &str, lang: CodeLang, k: &Theme) -> El {
-    let runs = highlight_colors(code, lang, k);
+    let spans = highlight_spans(code, lang, k);
     // The highlighter's web file may still load. The code is plain until then, in the same place.
-    let ink = if runs.is_some() { k.code_text } else { k.text_subtle };
-    let spans =
-        runs.iter().flat_map(|runs| runs.iter()).map(|(range, ink)| Span::new(range.start, range.end).color(*ink));
-    let words = plain_text(code.to_owned(), CODE, ink).nowrap().selectable(true).spans(spans.collect::<Vec<_>>());
+    let ink = if spans.is_some() { k.code_text } else { k.text_subtle };
+    let words = plain_text(code.to_owned(), CODE, ink).nowrap().selectable(true);
+    let words = match spans {
+        Some(spans) => words.spans_shared(spans),
+        None => words,
+    };
     let line_count = code.split('\n').count();
     if line_count == 1 {
         return el().w_full().pl(4.0).child(el().w_full().scroll_x().child(el().pr(16.0).child(words)));

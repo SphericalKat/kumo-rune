@@ -141,6 +141,7 @@ impl ThemeStamp {
 /// The state a chart remembers between frames.
 #[derive(Default)]
 pub(crate) struct ChartMemory {
+    pub mounted: bool,
     pub width: f32,
     pub height: f32,
     pub origin: [f32; 2],
@@ -218,24 +219,43 @@ impl<T: Clone + Default + PartialEq> Undone<T> {
 }
 
 impl ChartMemory {
-    /// Starts the entrance unless it already began.
-    pub(crate) fn enter(&self, clock: f64, seconds: f64) {
+    /// Starts the entrance unless it already began. Returns whether it just started.
+    pub(crate) fn enter(&self, clock: f64, seconds: f64) -> bool {
         if self.started.get().is_none() {
             self.duration.set(seconds);
             self.restart(clock);
+            true
+        } else {
+            false
         }
     }
 
     /// Starts the shimmer when the chart begins to load. It has no end, unless it stands `still`.
-    pub(crate) fn load(&self, clock: f64, still: bool) {
+    /// Returns whether loading just started.
+    pub(crate) fn load(&self, clock: f64, still: bool) -> bool {
         if !self.loading.replace(true) {
             self.duration.set(if still { 0.0 } else { f64::INFINITY });
             self.restart(clock);
+            true
+        } else {
+            false
         }
     }
 
+    /// Stops background animation when a chart unmounts so `Ui::poll` does not keep waking for it.
+    pub(crate) fn unmount(&mut self) {
+        self.mounted = false;
+        self.until.set(0.0);
+        self.loading.set(false);
+        self.hide_at = 0.0;
+        self.tip_moves_at = 0.0;
+        self.hover.set(None);
+        self.outside.set(true);
+    }
+
     /// Points the tooltip at `next`, or hides it 100 ms later as ECharts does.
-    pub(crate) fn point_tip(&mut self, next: Option<ChartHover>, tx: &mut Tx) {
+    /// Returns whether visible tooltip state changed immediately (requiring a view commit).
+    pub(crate) fn point_tip(&mut self, next: Option<ChartHover>, tx: &mut Tx) -> bool {
         let clock = tx.clock();
         self.move_tip(clock);
         if next.is_some() {
@@ -252,9 +272,13 @@ impl ChartMemory {
                 self.tip_moves_at = self.tip_moved_at + TIP_MOVE_SECONDS;
                 tx.wake_at(self.tip_moves_at);
             }
-        } else if self.tip_shown.get() && self.hide_at == 0.0 {
-            self.hide_at = clock + 0.1;
-            tx.wake_at(self.hide_at);
+            true
+        } else {
+            if self.tip_shown.get() && self.hide_at == 0.0 {
+                self.hide_at = clock + 0.1;
+                tx.wake_at(self.hide_at);
+            }
+            false
         }
     }
 
@@ -310,10 +334,16 @@ impl ChartMemory {
     }
 
     /// Remembers where the chart lies. As ECharts does, it counts its size in whole points.
-    pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) {
+    /// Returns whether the stored geometry changed.
+    pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) -> bool {
+        self.mounted = true;
+        let next_w = w.round();
+        let next_h = h.round();
+        let changed = self.origin != [x, y] || self.width != next_w || self.height != next_h;
         self.origin = [x, y];
-        self.width = w.round();
-        self.height = h.round();
+        self.width = next_w;
+        self.height = next_h;
+        changed
     }
 
     /// The box that holds what the chart draws. A browser puts a canvas on whole pixels of the screen.
@@ -325,7 +355,10 @@ impl ChartMemory {
     /// Remembers the part of the chart under the pointer.
     ///
     /// In ECharts, a pointer that leaves a chart and comes straight back to the same part does not highlight it.
-    pub(crate) fn hover_on(&self, next: Option<ChartHover>) {
+    /// Returns whether highlight target or hover presence changed.
+    pub(crate) fn hover_on(&self, next: Option<ChartHover>) -> bool {
+        let old_lit = self.lit().map(|h| h.target);
+        let old_some = self.hover.get().is_some();
         self.hover.set(next);
         let (target, left) = (next.map(|hover| hover.target), self.outside.replace(false));
         if self.last.replace(target) != target {
@@ -333,12 +366,14 @@ impl ChartMemory {
         } else if left {
             self.muted.set(target.is_some());
         }
+        self.lit().map(|h| h.target) != old_lit || self.hover.get().is_some() != old_some
     }
 
-    /// Remembers that the pointer left the chart.
-    pub(crate) fn hover_out(&self) {
-        self.hover.set(None);
+    /// Remembers that the pointer left the chart. Returns whether hover state changed.
+    pub(crate) fn hover_out(&self) -> bool {
+        let had = self.hover.replace(None).is_some();
         self.outside.set(true);
+        had
     }
 
     /// What to highlight.
@@ -347,9 +382,11 @@ impl ChartMemory {
     }
 
     /// Remembers what the pointer is on, and lets a tooltip go that stayed after a change of colour scheme.
-    pub(crate) fn point_at(&self, next: Option<ChartHover>) {
-        self.hover.set(next);
-        self.stale.set(None);
+    /// Returns whether the stored hover or stale state changed.
+    pub(crate) fn point_at(&self, next: Option<ChartHover>) -> bool {
+        let old_hover = self.hover.replace(next);
+        let old_stale = self.stale.replace(None);
+        old_hover != next || old_stale.is_some()
     }
 
     /// Takes note of the colour scheme, and says whether it changed.
@@ -761,16 +798,23 @@ impl Ui {
         }
         changed |= self.timers.len() != before_timers;
         let mut active = false;
+        let mut any_mounted = false;
         let mut wake_tip: Option<f64> = None;
+        let visible = tx.window_visible();
         for chart in self.charts.values_mut() {
+            if !chart.mounted {
+                continue;
+            }
+            any_mounted = true;
+            let until_active = chart.until.get() > clock && (!chart.loading.get() || visible);
             if chart.motion.step(clock)
                 | chart.scene.step(clock)
                 | chart.slices.step(clock)
                 | chart.bubbles.step(clock)
-                | (chart.until.get() > clock)
+                | until_active
             {
                 active = true;
-            } else if chart.until.get() > 0.0 {
+            } else if chart.until.get() > 0.0 && chart.until.get() <= clock {
                 chart.until.set(0.0);
                 changed = true;
             }
@@ -796,7 +840,7 @@ impl Ui {
             tx.wake_at(due);
         }
         // The view builds after this poll and may start chart motion, so look again on the next frame.
-        if active || (!self.charts.is_empty() && tx.input_waiting()) {
+        if active || (any_mounted && tx.input_waiting()) {
             tx.wake_after(std::time::Duration::ZERO);
         }
         changed |= active;
@@ -1041,12 +1085,8 @@ impl Ui {
         Rc::clone(self.dialogs.scrim_pan.borrow_mut().entry(key.to_owned()).or_default())
     }
 
-    pub(crate) fn set_bar_hover(&mut self, key: &str, on: bool) {
-        if on {
-            self.dialogs.hovered.insert(key.to_owned());
-        } else {
-            self.dialogs.hovered.remove(key);
-        }
+    pub(crate) fn set_bar_hover(&mut self, key: &str, on: bool) -> bool {
+        if on { self.dialogs.hovered.insert(key.to_owned()) } else { self.dialogs.hovered.remove(key) }
     }
 
     pub(crate) fn scroll_pos(&self, key: &str) -> Option<[f32; 3]> {

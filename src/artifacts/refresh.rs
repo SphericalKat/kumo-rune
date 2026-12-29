@@ -62,6 +62,14 @@ impl ArtifactsRefresh {
     /// Arms the wakes and marks blocks whose tick arrived in a visible window.
     pub(crate) fn poll(&self, clock: f64, tx: &mut Tx) -> bool {
         let mut entries = self.entries.borrow_mut();
+        if entries.is_empty() {
+            if tx.window_visible() {
+                self.hidden_from.take();
+            } else if self.hidden_from.get().is_none() {
+                self.hidden_from.set(Some(clock));
+            }
+            return false;
+        }
         let mut changed = false;
         let visible = tx.window_visible();
         // The clock of the first poll that saw the window hidden; cleared once it is visible again.
@@ -72,12 +80,11 @@ impl ArtifactsRefresh {
             self.hidden_from.set(Some(from));
             None
         };
-        let keys: Vec<String> = entries.keys().cloned().collect();
-        for key in keys {
-            let Some(entry) = entries.get_mut(&key) else { continue };
+        let mut remove: Option<Vec<String>> = None;
+        for (key, entry) in entries.iter_mut() {
             let Some(seconds) = entry.seconds else {
                 tx.cancel_wake(entry.wake);
-                entries.remove(&key);
+                remove.get_or_insert_with(Vec::new).push(key.clone());
                 continue;
             };
             let step = f64::from(seconds);
@@ -85,7 +92,7 @@ impl ArtifactsRefresh {
                 if entry.due_mark {
                     // No build has used the last tick's mark: the block left.
                     tx.cancel_wake(entry.wake);
-                    entries.remove(&key);
+                    remove.get_or_insert_with(Vec::new).push(key.clone());
                     continue;
                 }
                 // A tick due while the window was hidden, or one that came late, is dropped, as Kumo's interval drops it.
@@ -102,6 +109,11 @@ impl ArtifactsRefresh {
                 }
             }
             tx.wake_at_key(entry.wake, entry.due);
+        }
+        if let Some(keys) = remove {
+            for key in keys {
+                entries.remove(&key);
+            }
         }
         changed
     }

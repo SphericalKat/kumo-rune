@@ -173,12 +173,22 @@ pub(crate) fn ringed(e: El, width: f32, color: Color, shadows: &[Shadow]) -> El 
     e.box_shadow(Shadow { spread: width, color, ..Shadow::default() })
 }
 
+/// The colour that, painted over `line`, looks as `color` does without the line. CSS replaces a ring by another one,
+/// and Rune can only paint the second over the first. If the line hides `page`, the result is right on `page` alone.
+pub(crate) fn instead_of(line: Color, color: Color, page: Color) -> Color {
+    let a = if line.a < 1.0 { 1.0 - (1.0 - color.a) / (1.0 - line.a) } else { 1.0 };
+    let (top, share) = (color.premul_srgb(1.0), if line.a < 1.0 { a - 1.0 } else { 1.0 - color.a });
+    let below = if line.a < 1.0 { line } else { page }.premul_srgb(1.0);
+    let [r, g, b] = std::array::from_fn(|i| ((top[i] + below[i] * share) / a * 255.0).round() as u8);
+    Color::srgb_u8(r, g, b).alpha(a)
+}
+
 /// Turns the 1 px line ring of `e` into the focus colour while `e` has any focus, as Kumo's `focus:ring-kumo-focus/50`.
 pub(crate) fn focus_line_ring(e: El, radius: f32, k: &Theme) -> El {
     let ring = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(radius)
-        .focus_ring(1.0, 0.0, crate::button::instead_of(k.line, k.focus_soft(), k.canvas))
+        .focus_ring(1.0, 0.0, instead_of(k.line, k.focus_soft(), k.canvas))
         .focus_ring_always()
         .inert()
         .a11y_hidden();
@@ -274,19 +284,26 @@ pub(crate) fn still(e: El) -> El {
     e.instant_changes().hover_motion_within(Anim::INSTANT, Anim::INSTANT)
 }
 
-/// Marks the element that holds a menu's popup and its submenus, so that [`still_layer`] can find it.
+/// Marks the element that holds a menu's popup and its submenus, so that [`prepare_layer`] can find it.
 pub(crate) struct PopupHolder;
 
-/// Makes one element of the layer still, as [`still`] does. A holder keeps its own motion and makes its children
-/// still instead: a popup's own entrance and exit then keep their curves, and only the change of its children is
-/// at once.
-pub(crate) fn still_layer(e: El, finish: impl Fn(El) -> El) -> El {
-    if !e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<PopupHolder>())) {
-        return still(finish(e));
+/// Fuses stilling, colour-motion disabling, text selection, and pointer-watch extraction across `layer`
+/// in a single in-place pass. A [`PopupHolder`] keeps its own motion and stills its children instead.
+pub(crate) fn prepare_layer(layer: &mut [El], highlight: Color) -> Vec<PointerHandler> {
+    let mut watches = Vec::new();
+    for e in layer.iter_mut() {
+        if e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<PopupHolder>())) {
+            take_own_watch(e, &mut watches);
+            for child in &mut e.children {
+                finish_subtree(child, highlight, Some(false), true, Some(&mut watches));
+                *child = still(std::mem::replace(child, el()));
+            }
+        } else {
+            finish_subtree(e, highlight, Some(false), true, Some(&mut watches));
+            *e = still(std::mem::replace(e, el()));
+        }
     }
-    let mut e = e;
-    e.children = std::mem::take(&mut e.children).into_iter().map(|c| still(finish(c))).collect();
-    e
+    watches
 }
 
 /// How a popup's holder leaves when a page or a dialog removes it: the panel's scale, the window point it grows from,
@@ -342,42 +359,59 @@ fn from_oklab_clipped(lab: [f32; 4]) -> Color {
 
 /// CSS `linear-gradient(to bottom in oklab, top, bottom)`.
 pub(crate) fn oklab_gradient(e: El, top: Color, bottom: Color) -> El {
-    let (a, b) = (top.to_oklab(), bottom.to_oklab());
-    let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
-    // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
-    // the curve bends most, as Chrome follows the OKLab path through the bend.
-    let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
-    let mut positions = vec![0.0_f32, 1.0];
-    for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
-        for edge in [0.0, 1.0] {
-            if (from - edge) * (to - edge) < 0.0 {
-                positions.push((edge - from) / (to - from));
-            }
-        }
+    const MAX_GRADIENTS: usize = 256;
+    type GradientKey = ([u32; 4], [u32; 4]);
+    thread_local! {
+        static GRADIENTS: RefCell<HashMap<GradientKey, Vec<(f32, Color)>>> = RefCell::default();
     }
-    positions.sort_by(f32::total_cmp);
-    let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
-    while stops.len() < 12 {
-        let (mut worst, mut most) = (0.0_f32, 0.0_f32);
-        for pair in stops.windows(2) {
-            let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
-            let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
-            for step in 1..8 {
-                let f = step as f32 / 8.0;
-                let t = t0 + (t1 - t0) * f;
-                let drawn = at(t).premul_srgb(1.0);
-                let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
-                if error > most {
-                    (most, worst) = (error, t);
+    let key =
+        ([top.r, top.g, top.b, top.a].map(f32::to_bits), [bottom.r, bottom.g, bottom.b, bottom.a].map(f32::to_bits));
+    let stops = GRADIENTS.with_borrow_mut(|cache| {
+        if let Some(cached) = cache.get(&key) {
+            return cached.clone();
+        }
+        let (a, b) = (top.to_oklab(), bottom.to_oklab());
+        let at = |t: f32| from_oklab_clipped(std::array::from_fn(|c| a[c] + (b[c] - a[c]) * t));
+        // Rune draws straight lines in sRGB between the stops. Put stops where a channel runs out of range and where
+        // the curve bends most, as Chrome follows the OKLab path through the bend.
+        let (start, end) = (Color::from_oklab_unclamped(a), Color::from_oklab_unclamped(b));
+        let mut positions = vec![0.0_f32, 1.0];
+        for (from, to) in [(start.r, end.r), (start.g, end.g), (start.b, end.b)] {
+            for edge in [0.0, 1.0] {
+                if (from - edge) * (to - edge) < 0.0 {
+                    positions.push((edge - from) / (to - from));
                 }
             }
         }
-        if most < 0.5 / 255.0 {
-            break;
+        positions.sort_by(f32::total_cmp);
+        let mut stops: Vec<(f32, Color)> = positions.iter().map(|&t| (t, at(t))).collect();
+        while stops.len() < 12 {
+            let (mut worst, mut most) = (0.0_f32, 0.0_f32);
+            for pair in stops.windows(2) {
+                let ((t0, c0), (t1, c1)) = (pair[0], pair[1]);
+                let (p0, p1) = (c0.premul_srgb(1.0), c1.premul_srgb(1.0));
+                for step in 1..8 {
+                    let f = step as f32 / 8.0;
+                    let t = t0 + (t1 - t0) * f;
+                    let drawn = at(t).premul_srgb(1.0);
+                    let error = (0..3).map(|c| (p0[c] + (p1[c] - p0[c]) * f - drawn[c]).abs()).fold(0.0, f32::max);
+                    if error > most {
+                        (most, worst) = (error, t);
+                    }
+                }
+            }
+            if most < 0.5 / 255.0 {
+                break;
+            }
+            stops.push((worst, at(worst)));
+            stops.sort_by(|x, y| x.0.total_cmp(&y.0));
         }
-        stops.push((worst, at(worst)));
-        stops.sort_by(|x, y| x.0.total_cmp(&y.0));
-    }
+        if cache.len() >= MAX_GRADIENTS {
+            cache.clear();
+        }
+        cache.insert(key, stops.clone());
+        stops
+    });
     e.linear_gradient(PI, stops)
 }
 
@@ -620,6 +654,7 @@ pub(crate) fn watch_focus(e: El) -> El {
             KEYED.set(0.0);
             set_keyed_at(tx);
         }
+        tx.live_only();
     }))
 }
 
@@ -647,6 +682,8 @@ pub(crate) fn tab_select(lens: rune::EditLens, when: bool) -> rune::BoolHandler 
         {
             let end = edit.text.len();
             edit.set_selection(0, end);
+        } else {
+            tx.live_only();
         }
     })
 }
@@ -682,12 +719,14 @@ pub(crate) fn watch_presses(e: El) -> El {
     e.on_any_press_handler(AnyPressHandler::any(|_, press, tx| {
         KEYED.set(0.0);
         OTHER_KEY.set(false);
+        tx.live_only();
         let window = tx.window_key().map(str::to_owned);
         let Some(ringed) = KEYED_AT.with_borrow_mut(|at| at.remove(&window)).filter(|at| tx.focused_path() == Some(at))
         else {
             return;
         };
-        tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, _| {
+        tx.element_at_with_erased(press.x, press.y, Pick::new().interactive(true), move |_, hit, tx| {
+            tx.live_only();
             let inside =
                 |path: &str| path.strip_prefix(&ringed).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
             if hit.is_some_and(|hit| inside(hit.path.as_str())) {
@@ -704,16 +743,56 @@ pub(crate) fn keyboard_rings(ring: El) -> [El; 2] {
     [ring.clone(), ring.focus_ring_always().live_opacity(&*KEYED)]
 }
 
-/// Lands colours at once in `e` and below, as CSS does without a `transition`. `instant_changes` leaves their
-/// spring on.
-///
-/// An element with a motion of its own keeps it, and so does everything inside [`El::animated_changes`].
-pub(crate) fn colors_at_once(mut e: El) -> El {
-    if e.cold.rare_get().is_some_and(|r| r.animated_changes) {
-        return e;
+/// Finishes `e` in place: sets `Spring::NONE` on the root (and re-applies it below any node with an explicit
+/// [`El::motion`], letting Rune inherit `Spring::NONE` everywhere else without allocating `cold`/`vis.cold` per
+/// node), and enables text selection outside pressable/unselectable/input subtrees.
+pub(crate) fn finish_tree(e: &mut El, highlight: Color) {
+    finish_subtree(e, highlight, Some(false), true, None);
+}
+
+fn finish_subtree(
+    e: &mut El,
+    highlight: Color,
+    motion_none_inherited: Option<bool>,
+    can_select: bool,
+    mut watches: Option<&mut Vec<PointerHandler>>,
+) {
+    if let Some(out) = watches.as_deref_mut() {
+        take_own_watch(e, out);
     }
-    e.children = std::mem::take(&mut e.children).into_iter().map(colors_at_once).collect();
-    if e.cold.rare_get().is_none_or(|r| r.motion.is_none()) { e.motion(Spring::NONE) } else { e }
+    let next_motion = motion_none_inherited.map(|inherited| {
+        let has_motion = e.cold.rare_get().is_some_and(|r| r.motion.is_some());
+        if has_motion {
+            false
+        } else {
+            if !inherited {
+                e.cold_mut().motion = Some(Spring::NONE);
+            }
+            true
+        }
+    });
+    let next_can_select = if can_select {
+        let presses = e.handlers.get().is_some_and(|h| {
+            h.on_press.is_some()
+                || h.rare_get().is_some_and(|r| r.on_drag.is_some())
+                || matches!(h.cursor, Some(Cursor::Pointer | Cursor::NotAllowed))
+        });
+        !(presses || e.cold.a11y.unselectable || e.cold.input.is_some())
+    } else {
+        false
+    };
+    if next_can_select && e.text.is_some() {
+        e.set_selectable(true);
+        if let Some(t) = &mut e.text {
+            t.cold.selection_style = Some(SelectionStyle::new(highlight));
+        }
+    }
+    if next_motion.is_none() && !next_can_select && watches.is_none() {
+        return;
+    }
+    for child in &mut e.children {
+        finish_subtree(child, highlight, next_motion, next_can_select, watches.as_deref_mut());
+    }
 }
 
 /// Lets people select the texts in `e`, as on a web page, with the highlight of Chrome in `highlight`.
@@ -721,16 +800,8 @@ pub(crate) fn colors_at_once(mut e: El) -> El {
 /// A text inside something that takes a press or a drag stays out, as in a button or a link. So does everything
 /// inside [`El::unselectable`], which stands for `user-select: none`.
 pub(crate) fn selectable_texts(mut e: El, highlight: Color) -> El {
-    let presses = e.handlers.get().is_some_and(|h| {
-        h.on_press.is_some()
-            || h.rare_get().is_some_and(|r| r.on_drag.is_some())
-            || matches!(h.cursor, Some(Cursor::Pointer | Cursor::NotAllowed))
-    });
-    if presses || e.cold.a11y.unselectable || e.cold.input.is_some() {
-        return e;
-    }
-    e.children = std::mem::take(&mut e.children).into_iter().map(|e| selectable_texts(e, highlight)).collect();
-    if e.text.is_some() { selectable(e, highlight) } else { e }
+    finish_subtree(&mut e, highlight, None, true, None);
+    e
 }
 
 fn selectable(text: El, highlight: Color) -> El {
@@ -790,9 +861,21 @@ fn row_fill_with_press(
             None => e,
         };
     }
+    const MAX_LIVE_CACHE: usize = 512;
     thread_local!(static OPACITIES: RefCell<HashMap<u32, Live<f32>>> = RefCell::default());
     let value: f32 = if on { 1.0 } else { 0.0 };
-    let live = OPACITIES.with_borrow_mut(|map| map.entry(value.to_bits()).or_insert_with(|| Live::new(value)).clone());
+    let bits = value.to_bits();
+    let live = OPACITIES.with_borrow_mut(|map| {
+        if let Some(live) = map.get(&bits) {
+            return live.clone();
+        }
+        if map.len() >= MAX_LIVE_CACHE {
+            map.clear();
+        }
+        let live = Live::new(value);
+        map.insert(bits, live.clone());
+        live
+    });
     let mut bound = Bound::new(live.smooth_with(motion), Property::Opacity);
     bound.mark_pending_set();
     let mut tint = el()
@@ -828,9 +911,20 @@ fn row_fill_with_press(
 /// On its own Rune moves a colour by a spring only. A live value takes any curve but holds one colour, so each colour
 /// gets a value of its own, and an element that changes its colour changes the value it follows.
 pub(crate) fn recolor(mut e: El, part: Property, color: Color, motion: Anim) -> El {
+    const MAX_LIVE_CACHE: usize = 512;
     thread_local!(static COLORS: RefCell<HashMap<[u32; 4], Live<Color>>> = RefCell::default());
     let bits = [color.r, color.g, color.b, color.a].map(f32::to_bits);
-    let live = COLORS.with_borrow_mut(|c| c.entry(bits).or_insert_with(|| Live::new(color)).clone());
+    let live = COLORS.with_borrow_mut(|c| {
+        if let Some(live) = c.get(&bits) {
+            return live.clone();
+        }
+        if c.len() >= MAX_LIVE_CACHE {
+            c.clear();
+        }
+        let live = Live::new(color);
+        c.insert(bits, live.clone());
+        live
+    });
     let mut bound = Bound::new(live.smooth_with(motion), part);
     // Without this the element jumps to a value it has not followed before.
     bound.mark_pending_set();
@@ -981,23 +1075,11 @@ pub(crate) fn watch_window(e: El, handler: PointerHandler) -> El {
     e.data(WatchesPointer).on_pointer_move_local_handler(handler)
 }
 
-/// Takes the pointer watchers off the open popups, including popups inside another element of the layer.
-pub(crate) fn take_watches(layer: &mut [El]) -> Vec<PointerHandler> {
-    let mut out = Vec::new();
-    for e in layer.iter_mut() {
-        take_watch(e, &mut out);
-    }
-    out
-}
-
-fn take_watch(e: &mut El, out: &mut Vec<PointerHandler>) {
+fn take_own_watch(e: &mut El, out: &mut Vec<PointerHandler>) {
     if e.cold.rare_get().is_some_and(|r| r.data.iter().any(|d| d.is::<WatchesPointer>()))
         && let Some(handler) = e.handlers.on_pointer_move.take()
     {
         out.push(PointerHandler(handler));
-    }
-    for child in e.children.iter_mut() {
-        take_watch(child, out);
     }
 }
 
@@ -1005,16 +1087,16 @@ fn take_watch(e: &mut El, out: &mut Vec<PointerHandler>) {
 pub(crate) struct Beneath(pub String);
 
 /// The anchor key an out-of-flow overlay follows, if it is anchored.
-fn anchor_key(e: &El) -> Option<String> {
-    let data = e.cold.rare_get().map(|r| &r.data);
-    if let Some(beneath) = data.and_then(|data| data.iter().find_map(|d| d.downcast_ref::<Beneath>())) {
-        return Some(beneath.0.clone());
+fn anchor_key(e: &El) -> Option<&str> {
+    let rare = e.cold.rare_get()?;
+    if let Some(beneath) = rare.data.iter().find_map(|d| d.downcast_ref::<Beneath>()) {
+        return Some(beneath.0.as_str());
     }
-    e.cold.rare_get().and_then(|r| r.above.as_ref()).and_then(|a| a.scope_key()).map(str::to_owned)
+    rare.above.as_ref().and_then(|a| a.scope_key())
 }
 
-fn modal_tag(e: &El) -> Option<ModalLayer> {
-    e.cold.rare_get().and_then(|r| r.data.iter().find_map(|d| d.downcast_ref::<ModalLayer>())).cloned()
+fn modal_tag(e: &El) -> Option<&ModalLayer> {
+    e.cold.rare_get().and_then(|r| r.data.iter().find_map(|d| d.downcast_ref::<ModalLayer>()))
 }
 
 fn collect_keys(e: &El, out: &mut HashSet<String>) {
@@ -1050,8 +1132,8 @@ pub(crate) fn order_layers(layer: Vec<El>) -> Vec<El> {
                 Some(g) => g,
                 None => {
                     groups.push(ModalGroup {
-                        id: tag.id,
-                        owner: tag.owner,
+                        id: tag.id.clone(),
+                        owner: tag.owner.clone(),
                         scrim: None,
                         panel: None,
                         order: i,
@@ -1071,31 +1153,32 @@ pub(crate) fn order_layers(layer: Vec<El>) -> Vec<El> {
             loose.push((i, e));
         }
     }
-    let keys: Vec<HashSet<String>> = groups
-        .iter()
-        .map(|g| {
-            let mut set = HashSet::new();
-            if let Some(p) = &g.panel {
-                collect_keys(p, &mut set);
-            }
-            set
-        })
-        .collect();
     let mut page_overlays: Vec<(usize, El)> = Vec::new();
-    for (i, e) in anchored {
-        let key = anchor_key(&e);
-        match key.and_then(|k| keys.iter().position(|set| set.contains(&k))) {
-            Some(g) => groups[g].overlays.push(e),
-            None => page_overlays.push((i, e)),
-        }
-    }
     let mut owned: Vec<Option<usize>> = vec![None; groups.len()];
-    for i in 0..groups.len() {
-        if let Some(owner) = &groups[i].owner
-            && let Some(parent) = keys.iter().position(|set| set.contains(owner))
-            && parent != i
-        {
-            owned[i] = Some(parent);
+    if !anchored.is_empty() || groups.iter().any(|g| g.owner.is_some()) {
+        let keys: Vec<HashSet<String>> = groups
+            .iter()
+            .map(|g| {
+                let mut set = HashSet::new();
+                if let Some(p) = &g.panel {
+                    collect_keys(p, &mut set);
+                }
+                set
+            })
+            .collect();
+        for (i, e) in anchored {
+            match anchor_key(&e).and_then(|k| keys.iter().position(|set| set.contains(k))) {
+                Some(g) => groups[g].overlays.push(e),
+                None => page_overlays.push((i, e)),
+            }
+        }
+        for i in 0..groups.len() {
+            if let Some(owner) = &groups[i].owner
+                && let Some(parent) = keys.iter().position(|set| set.contains(owner))
+                && parent != i
+            {
+                owned[i] = Some(parent);
+            }
         }
     }
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); groups.len()];
