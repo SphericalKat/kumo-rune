@@ -149,7 +149,7 @@ fn repository(k: &Theme) -> El {
         .items_center()
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
-        .press_color(k.text_subtle)
+        .press_color(k.text_default.alpha(0.65))
         .press_motion(PRESS_DOWN, PRESS_UP)
         .href(env!("CARGO_PKG_REPOSITORY"))
         .child(say("kumo-rune", type_::MONO, k.text_subtle).group_color(k.text_default).group_motion(COLORS, COLORS))
@@ -668,7 +668,7 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .press_on_return()
                 .focus_ring(2.0, 0.0, browser_focus(k))
                 .focus_ring_radius(3.5)
-                .press_color(k.text_default)
+                .press_color(k.text_default.alpha(0.65))
                 .press_motion(PRESS_DOWN, PRESS_UP)
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(

@@ -220,12 +220,13 @@ fn check_control(checked: bool, mixed: bool, disabled: bool, k: &Theme) -> El {
     if !disabled {
         face = face.group_press().press_scale(0.92).press_fill(pressed_tone(fill)).press_motion(PRESS_DOWN, PRESS_UP);
     }
-    let outer = row()
-        .size(16.0, 16.0)
-        .center()
+    let ring_overlay = el()
+        .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
         .radius(4.0)
         .focus_ring(2.0, 0.0, if lit { k.contrast } else { k.brand })
-        .child(face);
+        .inert()
+        .a11y_hidden();
+    let outer = row().size(16.0, 16.0).center().radius(4.0).child(face).child(ring_overlay);
     if disabled { outer.layer_opacity(0.5) } else { outer }
 }
 
@@ -492,6 +493,9 @@ impl Table {
                     Head::Check(_) => el().role("cell").fill(cell_bg).items_center().child(content.w_full()),
                     Head::Text(_) | Head::Own(_) => {
                         let mut cell = row().items_center().padding(12.0).fill(cell_bg).role("cell").child(content);
+                        if press.is_some() {
+                            cell = cell.unselectable();
+                        }
                         cell = match column.align {
                             Edge::Start => cell,
                             Edge::Center => cell.justify_center(),

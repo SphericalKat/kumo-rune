@@ -63,15 +63,6 @@ pub(crate) fn control_box(
     } else {
         back = back.inert();
     }
-    for (ring, always) in [(focus.pointer, true), (focus.keyboard, false)] {
-        let Some((width, color)) = ring else { continue };
-        let mut f = el().pin(Some(0.5), Some(0.5), Some(0.5), Some(0.5)).radius(radius - 0.5).inert();
-        if continuous {
-            f = f.continuous_corners();
-        }
-        f = f.focus_ring(width + 0.5, 0.0, color);
-        e = if always { e.child(f.focus_ring_always()) } else { e.children(keyboard_rings(f)) };
-    }
     let mut face = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(fill);
     if continuous {
         face = face.continuous_corners();
@@ -89,7 +80,17 @@ pub(crate) fn control_box(
         visual = visual.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP);
     }
     visual = visual.child(back).child(face).children(children);
-    e.child(visual)
+    e = e.child(visual);
+    for (ring, always) in [(focus.pointer, true), (focus.keyboard, false)] {
+        let Some((width, color)) = ring else { continue };
+        let mut f = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert().a11y_hidden();
+        if continuous {
+            f = f.continuous_corners();
+        }
+        f = f.focus_ring(width, 0.0, color);
+        e = if always { e.child(f.focus_ring_always()) } else { e.children(keyboard_rings(f)) };
+    }
+    e
 }
 
 /// Lines to the right of and below a joined card. The card's fill stops at them, as with `bg-clip-padding`.

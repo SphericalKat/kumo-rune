@@ -405,7 +405,8 @@ fn switch_control(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track);
     let face_track = recolor(face_track, Property::Fill, track, slide);
     let face_track = if pressable {
-        face_track.group_press().press_fill(pressed_tone(track)).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+        let press_track = if track.a == 0.0 { k.interact } else { pressed_tone(track) };
+        face_track.group_press().press_fill(press_track).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
     } else {
         face_track.inert()
     };

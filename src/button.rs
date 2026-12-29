@@ -665,13 +665,7 @@ impl Button {
             }
             // The colour of the outline button's text follows this motion; its ring changes at once.
             let motion = if outline { colors } else { Anim::INSTANT };
-            let mut frame = frame.hover_group_pointer().hover_motion(motion, motion);
-            let mut inner = e.w_full().h_full();
-            if !off && !self.no_press {
-                frame = frame.press_group();
-                inner = inner.group_press();
-            }
-            e = frame.child(inner);
+            e = frame.hover_group_pointer().hover_motion(motion, motion).child(e.w_full().h_full());
         }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
