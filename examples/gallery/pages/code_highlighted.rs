@@ -43,13 +43,13 @@ edition = "2024"
 
 [dependencies]
 kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }"##;
+rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6" }"##;
 const DIFF: &str = r##"--- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -6,2 +6,3 @@
  [dependencies]
 +kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", branch = "main" }
- rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }"##;
+ rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6" }"##;
 const HIGHLIGHT: &str = r##"fn process_names(names: &[String]) -> Vec<String> {
     // Skip empty names
     let kept: Vec<&String> = names.iter().filter(|n| !n.is_empty()).collect();

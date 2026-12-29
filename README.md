@@ -15,14 +15,14 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune 0.3.1 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+The Rune revision in kumo-rune 0.3.1 is `264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
 kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6" }
 ```
 
 Use Rust 1.99.1.
@@ -393,17 +393,13 @@ The gallery follows Kumo's site, with these differences:
 
 ## Browser builds
 
-In a browser, an animation that starts from a click or a key can skip its first part, up to a quarter of a second.
-The cause is a fault in Rune, [issue 12021](https://github.com/anomalyco/rune/issues/12021), and it lasts until Rune fixes that issue.
-Native apps are not affected.
-
 For a web app, use this dependency block in `Cargo.toml`.
 It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width text uses the browser's Menlo instead of Rune's built-in IBM Plex Mono.
 
 ```toml
 [dependencies]
 kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
     "devtools", "full-runtime", "gif", "headless", "icc",

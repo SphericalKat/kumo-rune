@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 kumo-rune = { path = ".." }
-rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = ["a11y-tree"] }
+rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6", default-features = false, features = ["a11y-tree"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tear-host = { git = "https://github.com/anomalyco/tear", rev = "12c83345fa300d68f1a4670fad0b87b501dbd55c" }

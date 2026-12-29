@@ -111,15 +111,19 @@ fn current_offset(s: &State) -> f32 {
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let moving = s.ui.poll(clock, tx);
-    let seen = Rc::clone(&s.seen);
-    tx.read_scroll_offset_erased("side-viewport", move |_, pos, _| seen.set(pos.map(|p| p.offset[1])));
-    if let Some(y) = s.seen.get() {
-        let mut log = s.log.borrow_mut();
-        if log.pending.is_some() && (log.last_y - y).abs() > 0.01 {
-            log.samples.push(Sample { t: clock, y });
+    tx.read_scroll_offset_erased("side-viewport", move |s, pos, tx| {
+        tx.live_only();
+        let state = s.downcast::<State>();
+        let y = pos.map(|p| p.offset[1]);
+        state.seen.set(y);
+        if let Some(y) = y {
+            let mut log = state.log.borrow_mut();
+            if log.pending.is_some() && (log.last_y - y).abs() > 0.01 {
+                log.samples.push(Sample { t: clock, y });
+            }
+            log.last_y = y;
         }
-        log.last_y = y;
-    }
+    });
     moving
 }
 
