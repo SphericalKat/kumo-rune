@@ -1,5 +1,6 @@
 //! An orthographic globe with hatched land and geographic markers, drawn with Rune's shapes.
 
+use std::cell::RefCell;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -152,25 +153,21 @@ impl GlobeState {
 
     /// Call this from the app's poll hook. It advances the rotation and returns whether the view changed.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
-        if !self.auto_rotate || self.reduced_motion {
+        if !self.auto_rotate || self.reduced_motion || !tx.window_visible() || self.drag.is_some() || self.focused {
             self.last_time = None;
             return false;
         }
         let mut changed = false;
-        if self.drag.is_some() || self.focused {
-            self.last_time = Some(clock);
-        } else {
-            match self.last_time {
-                None => self.last_time = Some(clock),
-                Some(previous) if clock - previous >= AUTO_ROTATE_INTERVAL - 1e-9 => {
-                    let delta = ((clock - previous) as f32).min(0.1);
-                    self.rotation[0] += self.auto_speed * delta;
-                    self.last_time = Some(clock);
-                    changed = true;
-                    tx.animated();
-                }
-                Some(_) => {}
+        match self.last_time {
+            None => self.last_time = Some(clock),
+            Some(previous) if clock - previous >= AUTO_ROTATE_INTERVAL - 1e-9 => {
+                let delta = ((clock - previous) as f32).min(0.1);
+                self.rotation[0] += self.auto_speed * delta;
+                self.last_time = Some(clock);
+                changed = true;
+                tx.animated();
             }
+            Some(_) => {}
         }
         let due = self.last_time.unwrap_or(clock) + AUTO_ROTATE_INTERVAL;
         tx.wake_at(due.max(clock + 0.001));
@@ -388,12 +385,13 @@ impl<'a> GlobeMap<'a> {
         let mut content =
             el().w_full().h_full().aspect_fit(1.0).clip_rounded(0.0).instant_changes().instant_entrances();
         let layout_access = Rc::clone(&self.access);
-        content = content.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+        content = content.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
             let state = layout_access(s.reborrow());
             let size = [rect[2], rect[3]];
             if state.content_size != size {
                 state.content_size = size;
             }
+            tx.live_only();
         }));
         if draggable {
             e = e.description("Use the arrow keys to rotate the globe.");
@@ -401,16 +399,33 @@ impl<'a> GlobeMap<'a> {
 
         let (auto_rotate, reduced_motion) = (self.auto_rotate, self.reduced_motion);
         let mount_access = Rc::clone(&self.access);
-        e = e.on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
-            let state = mount_access(s.reborrow());
-            state.auto_rotate = auto_rotate;
-            state.auto_speed = speed;
-            state.reduced_motion = reduced_motion;
-            state.last_time = if auto_rotate && !reduced_motion { Some(tx.clock()) } else { None };
-            if auto_rotate && !reduced_motion {
-                tx.wake_after(Duration::from_secs_f64(AUTO_ROTATE_INTERVAL));
-            }
-        }));
+        let unmount_access = Rc::clone(&self.access);
+        let lifecycle = el()
+            .key("kumo-globe-lifecycle")
+            .absolute(0.0, 0.0)
+            .size(0.0, 0.0)
+            .inert()
+            .a11y_hidden()
+            .on_mount_handler(TxHandler::from_erased(move |mut s, tx| {
+                let state = mount_access(s.reborrow());
+                state.auto_rotate = auto_rotate;
+                state.auto_speed = speed;
+                state.reduced_motion = reduced_motion;
+                state.last_time = if auto_rotate && !reduced_motion { Some(tx.clock()) } else { None };
+                if auto_rotate && !reduced_motion {
+                    tx.wake_after(Duration::from_secs_f64(AUTO_ROTATE_INTERVAL));
+                }
+                tx.live_only();
+            }))
+            .on_unmount_handler(TxHandler::from_erased(move |mut s, tx| {
+                let state = unmount_access(s.reborrow());
+                state.auto_rotate = false;
+                state.last_time = None;
+                state.drag = None;
+                state.focused = false;
+                tx.live_only();
+            }));
+        e = e.child(lifecycle);
 
         // The globe's own shapes.
         let shape_rotation = rotation;
@@ -532,13 +547,15 @@ impl<'a> GlobeMap<'a> {
         // Pointer, keyboard and hover handlers.
         let move_access = Rc::clone(&self.access);
         let move_markers = Rc::clone(&markers);
-        e = e.on_pointer_move_local_handler(rune::PointerHandler::from_erased(move |mut s, ev, _| {
+        e = e.on_pointer_move_local_handler(rune::PointerHandler::from_erased(move |mut s, ev, tx| {
             let state = move_access(s.reborrow());
             if state.drag.is_some() || !show_tooltip {
+                tx.live_only();
                 return;
             }
             let (scale, ox, oy) = viewbox_transform(ev.w, ev.h);
             if scale <= 0.0 {
+                tx.live_only();
                 return;
             }
             let point = [(ev.x - ox) / scale, (ev.y - oy) / scale];
@@ -554,18 +571,23 @@ impl<'a> GlobeMap<'a> {
                         y: ev.y - oy,
                     });
                 }
-                None => state.tooltip = None,
+                None => {
+                    if state.tooltip.take().is_none() {
+                        tx.live_only();
+                    }
+                }
             }
         }));
 
         let leave_access = Rc::clone(&self.access);
-        e = e.on_hover_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, _| {
+        e = e.on_hover_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, tx| {
             if inside {
+                tx.live_only();
                 return;
             }
             let state = leave_access(s.reborrow());
-            if state.drag.is_none() {
-                state.tooltip = None;
+            if state.drag.is_some() || state.tooltip.take().is_none() {
+                tx.live_only();
             }
         }));
 
@@ -585,6 +607,7 @@ impl<'a> GlobeMap<'a> {
                                 let center = projection.invert(CENTER, CENTER);
                                 let point = [(drag.x - ox) / scale, (drag.y - oy) / scale];
                                 if marker_at(&drag_markers, &projection, center, point, safe_radius).is_some() {
+                                    tx.live_only();
                                     return;
                                 }
                             }
@@ -597,7 +620,10 @@ impl<'a> GlobeMap<'a> {
                         state.tooltip = None;
                     }
                     rune::Phase::Move => {
-                        let Some(current) = state.drag else { return };
+                        let Some(current) = state.drag else {
+                            tx.live_only();
+                            return;
+                        };
                         let delta_x = drag.x - current.start_x;
                         let delta_y = drag.y - current.start_y;
                         let next = [
@@ -611,10 +637,17 @@ impl<'a> GlobeMap<'a> {
                             if let Some(f) = &drag_notify {
                                 f(s, next);
                             }
+                        } else {
+                            tx.live_only();
                         }
                     }
                     rune::Phase::Up => {
-                        state.drag = None;
+                        let was_dragging = state.drag.take().is_some();
+                        if was_dragging && state.auto_rotate && !state.reduced_motion && !state.focused {
+                            state.last_time = Some(tx.clock());
+                            tx.wake_after(Duration::from_secs_f64(AUTO_ROTATE_INTERVAL));
+                        }
+                        let mut tip_changed = false;
                         if show_tooltip {
                             let projection = Orthographic::new(state.rotation);
                             let (scale, ox, oy) = viewbox_transform(drag.w, drag.h);
@@ -630,8 +663,12 @@ impl<'a> GlobeMap<'a> {
                                         x: drag.x - ox,
                                         y: drag.y - oy,
                                     });
+                                    tip_changed = true;
                                 }
                             }
+                        }
+                        if !was_dragging && !tip_changed {
+                            tx.live_only();
                         }
                     }
                 }
@@ -668,9 +705,14 @@ impl<'a> GlobeMap<'a> {
         }));
 
         let focus_access = Rc::clone(&self.access);
-        e = e.on_focus_within_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, _| {
+        e = e.on_focus_within_change_handler(rune::BoolHandler::from_erased(move |mut s, inside, tx| {
             let state = focus_access(s.reborrow());
             state.focused = inside;
+            if !inside && state.auto_rotate && !state.reduced_motion && state.drag.is_none() {
+                state.last_time = Some(tx.clock());
+                tx.wake_after(Duration::from_secs_f64(AUTO_ROTATE_INTERVAL));
+            }
+            tx.live_only();
         }));
         // The tooltip.
         if let Some(tip) = &self.state.tooltip {
@@ -763,6 +805,90 @@ fn butt_miter() -> StrokeStyle {
     StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Miter)
 }
 
+const GLOBE_CACHE_CAP: usize = 8;
+
+type GlobeGeometryKey = ([u32; 3], u32, u32, u32, bool);
+
+struct GlobeGeometry {
+    scale: f32,
+    sphere: Vec<[f32; 2]>,
+    graticule: Vec<Vec<[f32; 2]>>,
+    hatch: Vec<Vec<[f32; 2]>>,
+}
+
+thread_local! {
+    static GLOBE_CACHE: RefCell<Vec<(GlobeGeometryKey, Rc<GlobeGeometry>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn canonical_bits(x: f32) -> u32 {
+    if x == 0.0 { 0.0_f32.to_bits() } else { x.to_bits() }
+}
+
+fn globe_geometry(w: f32, h: f32, rotation: [f32; 3], hatch_spacing: f32, show_graticule: bool) -> Rc<GlobeGeometry> {
+    let key = (
+        [canonical_bits(rotation[0]), canonical_bits(rotation[1]), canonical_bits(rotation[2])],
+        canonical_bits(w),
+        canonical_bits(h),
+        canonical_bits(hatch_spacing),
+        show_graticule,
+    );
+    if let Some(cached) = GLOBE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let index = cache.iter().position(|(k, _)| *k == key)?;
+        let entry = cache.remove(index);
+        let geometry = Rc::clone(&entry.1);
+        cache.push(entry);
+        Some(geometry)
+    }) {
+        return cached;
+    }
+
+    let (scale, ox, oy) = viewbox_transform(w, h);
+    let projection = Orthographic::new(rotation);
+    let at = |p: [f64; 2]| [ox + p[0] as f32 * scale, oy + p[1] as f32 * scale];
+    let sphere_raw = sphere_ring(&projection);
+    let sphere: Vec<[f32; 2]> = sphere_raw.into_iter().map(|p| at(round_point(p))).collect();
+
+    let mut graticule = Vec::new();
+    let mut resampled = Vec::new();
+    if show_graticule {
+        let lines = graticule_lines();
+        graticule.reserve(lines.len());
+        for line in lines {
+            for subpath in clip_circle_line(&projection, line) {
+                resampled.clear();
+                resample_into(&projection, &subpath, false, &mut resampled);
+                if resampled.len() < 2 {
+                    continue;
+                }
+                let points: Vec<[f32; 2]> = resampled.iter().map(|&p| at(round_point(p))).collect();
+                graticule.push(points);
+            }
+        }
+    }
+
+    let mut hatch = Vec::new();
+    let mut current = Vec::with_capacity(64);
+    let mut clipped = Vec::with_capacity(64);
+    for_each_land_hatch_run(&projection, hatch_spacing, &mut current, |run| {
+        clipped.clear();
+        clip_polyline_circle_into(run, CENTER, CENTER, RADIUS, &mut clipped);
+        if clipped.len() >= 2 {
+            hatch.push(clipped.iter().map(|&p| at(p)).collect());
+        }
+    });
+
+    let geometry = Rc::new(GlobeGeometry { scale, sphere, graticule, hatch });
+    GLOBE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= GLOBE_CACHE_CAP {
+            cache.remove(0);
+        }
+        cache.push((key, Rc::clone(&geometry)));
+    });
+    geometry
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_globe_shape(
     w: f32,
@@ -775,37 +901,22 @@ fn build_globe_shape(
     hatch_spacing: f32,
     show_graticule: bool,
 ) -> Shape {
-    let (scale, ox, oy) = viewbox_transform(w, h);
-    let projection = Orthographic::new(rotation);
-    let at = |p: [f64; 2]| [ox + p[0] as f32 * scale, oy + p[1] as f32 * scale];
-    let sphere = sphere_ring(&projection);
-    let sphere: Vec<[f32; 2]> = sphere.into_iter().map(|p| at(round_point(p))).collect();
+    let geometry = globe_geometry(w, h, rotation, hatch_spacing, show_graticule);
+    let scale = geometry.scale;
+    let butt = butt_miter();
+    let round = round_round();
     let mut shape = Shape::new();
-    if ocean_on && sphere.len() >= 3 {
-        shape = shape.fill(sphere.clone(), ocean);
+    if ocean_on && geometry.sphere.len() >= 3 {
+        shape = shape.fill(geometry.sphere.clone(), ocean);
     }
-    shape = shape.stroke_styled(sphere.clone(), true, 1.5 * scale, butt_miter(), line_color);
-    if show_graticule {
-        for line in graticule_lines() {
-            for subpath in clip_circle_line(&projection, &line) {
-                let projected = resample(&projection, &subpath, false);
-                if projected.len() < 2 {
-                    continue;
-                }
-                let points: Vec<[f32; 2]> = projected.into_iter().map(|p| at(round_point(p))).collect();
-                shape = shape.stroke_styled(points, false, 0.75 * scale, butt_miter(), line_color);
-            }
-        }
+    shape = shape.stroke_styled(geometry.sphere.clone(), true, 1.5 * scale, butt.clone(), line_color);
+    for points in &geometry.graticule {
+        shape = shape.stroke_styled(points.clone(), false, 0.75 * scale, butt.clone(), line_color);
     }
-    for run in land_hatch_runs(&projection, hatch_spacing) {
-        let clipped = clip_polyline_circle(&run, CENTER, CENTER, RADIUS);
-        if clipped.len() < 2 {
-            continue;
-        }
-        let points: Vec<[f32; 2]> = clipped.into_iter().map(at).collect();
-        shape = shape.stroke_styled(points, false, 1.25 * scale, round_round(), land);
+    for points in &geometry.hatch {
+        shape = shape.stroke_styled(points.clone(), false, 1.25 * scale, round.clone(), land);
     }
-    shape = shape.stroke_styled(sphere, true, 2.0 * scale, butt_miter(), line_color);
+    shape = shape.stroke_styled(geometry.sphere.clone(), true, 2.0 * scale, butt, line_color);
     shape
 }
 
@@ -1112,9 +1223,9 @@ fn resample_line_to(
     }
 }
 
-fn resample(projection: &Orthographic, points: &[[f64; 2]], close: bool) -> Vec<[f64; 2]> {
-    let mut out = Vec::new();
-    let Some(&first) = points.first() else { return out };
+fn resample_into(projection: &Orthographic, points: &[[f64; 2]], close: bool, out: &mut Vec<[f64; 2]>) {
+    let Some(&first) = points.first() else { return };
+    out.reserve(points.len());
     let mut previous = first;
     let mut p = projection.project_rotated(first[0], first[1]);
     let mut c = cartesian(first);
@@ -1137,7 +1248,7 @@ fn resample(projection: &Orthographic, points: &[[f64; 2]], close: bool) -> Vec<
             pc[2],
             16,
             projection,
-            &mut out,
+            out,
         );
         out.push(pp);
         previous = point;
@@ -1162,11 +1273,11 @@ fn resample(projection: &Orthographic, points: &[[f64; 2]], close: bool) -> Vec<
             fc[2],
             16,
             projection,
-            &mut out,
+            out,
         );
     }
-    out
 }
+
 fn sphere_ring(projection: &Orthographic) -> Vec<[f64; 2]> {
     let radius = FRAC_PI_2;
     let delta = 2.0_f64.to_radians();
@@ -1175,14 +1286,16 @@ fn sphere_ring(projection: &Orthographic) -> Vec<[f64; 2]> {
     let step = delta;
     let t0 = radius + TAU;
     let t1 = radius - step / 2.0;
-    let mut points = Vec::new();
+    let mut points = Vec::with_capacity(182);
     let mut t = t0;
     while t > t1 {
         let point = spherical([cr, -sr * t.cos(), -sr * t.sin()]);
         points.push(point);
         t -= step;
     }
-    resample(projection, &points, true)
+    let mut out = Vec::with_capacity(points.len());
+    resample_into(projection, &points, true, &mut out);
+    out
 }
 
 fn js_range(start: f64, stop: f64, step: f64) -> Vec<f64> {
@@ -1193,7 +1306,13 @@ fn js_range(start: f64, stop: f64, step: f64) -> Vec<f64> {
     (0..count as usize).map(|i| start + i as f64 * step).collect()
 }
 
-fn graticule_lines() -> Vec<Vec<[f64; 2]>> {
+static GRATICULE_LINES: LazyLock<Vec<Vec<[f64; 2]>>> = LazyLock::new(build_graticule_lines);
+
+fn graticule_lines() -> &'static [Vec<[f64; 2]>] {
+    &GRATICULE_LINES
+}
+
+fn build_graticule_lines() -> Vec<Vec<[f64; 2]>> {
     let x0: f64 = -180.0;
     let x1: f64 = 180.0;
     let y0: f64 = -90.0 + EPSILON;
@@ -1252,12 +1371,17 @@ fn marker_visible(center: [f64; 2], marker: &GlobeMarker) -> bool {
     (x * x + y * y).sqrt().atan2(z) <= FRAC_PI_2
 }
 
-fn land_hatch_runs(projection: &Orthographic, spacing: f32) -> Vec<Vec<[f64; 2]>> {
+fn for_each_land_hatch_run(
+    projection: &Orthographic,
+    spacing: f32,
+    current: &mut Vec<[f64; 2]>,
+    mut on_run: impl FnMut(&[[f64; 2]]),
+) {
     let spacing = spacing as f64;
-    let mut runs = Vec::new();
+    let max_r2 = (RADIUS + 8.0) * (RADIUS + 8.0);
     let mut offset = -VIEWBOX;
     while offset < VIEWBOX * 2.0 {
-        let mut current: Vec<[f64; 2]> = Vec::new();
+        current.clear();
         let mut y = 0.0;
         while y <= VIEWBOX {
             let x = y + offset;
@@ -1266,7 +1390,7 @@ fn land_hatch_runs(projection: &Orthographic, spacing: f32) -> Vec<Vec<[f64; 2]>
             if (0.0..=VIEWBOX).contains(&x) {
                 let dx = x - CENTER;
                 let dy = y - CENTER;
-                if dx * dx + dy * dy <= (RADIUS + 8.0) * (RADIUS + 8.0) {
+                if dx * dx + dy * dy <= max_r2 {
                     let coordinate = projection.invert(x, y);
                     on_land = is_canonical_land(coordinate[0], coordinate[1]);
                     point = [js_round(x * 10.0) / 10.0, js_round(y * 10.0) / 10.0];
@@ -1276,22 +1400,20 @@ fn land_hatch_runs(projection: &Orthographic, spacing: f32) -> Vec<Vec<[f64; 2]>
                 current.push(point);
             } else if !current.is_empty() {
                 if current.len() >= 2 {
-                    runs.push(std::mem::take(&mut current));
-                } else {
-                    current.clear();
+                    on_run(current);
                 }
+                current.clear();
             }
             y += 3.0;
         }
         if current.len() >= 2 {
-            runs.push(current);
+            on_run(current);
         }
         offset += spacing;
     }
-    runs
 }
 
-fn clip_polyline_circle(points: &[[f64; 2]], cx: f64, cy: f64, radius: f64) -> Vec<[f64; 2]> {
+fn clip_polyline_circle_into(points: &[[f64; 2]], cx: f64, cy: f64, radius: f64, out: &mut Vec<[f64; 2]>) {
     let r2 = radius * radius;
     let inside = |p: [f64; 2]| {
         let dx = p[0] - cx;
@@ -1313,10 +1435,10 @@ fn clip_polyline_circle(points: &[[f64; 2]], cx: f64, cy: f64, radius: f64) -> V
         }
         [p[0] + t * dx, p[1] + t * dy]
     };
-    let mut out = Vec::new();
     if points.is_empty() {
-        return out;
+        return;
     }
+    out.reserve(points.len());
     let mut previous = points[0];
     let mut prev_inside = inside(previous);
     if prev_inside {
@@ -1335,7 +1457,6 @@ fn clip_polyline_circle(points: &[[f64; 2]], cx: f64, cy: f64, radius: f64) -> V
         previous = point;
         prev_inside = point_inside;
     }
-    out
 }
 
 fn is_canonical_land(longitude: f64, latitude: f64) -> bool {

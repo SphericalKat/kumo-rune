@@ -1,6 +1,7 @@
 //! Pie charts, drawn with ECharts' layout and Rune's shapes.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
@@ -15,9 +16,9 @@ use crate::chart::motion::{
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
-use super::sankey::{
-    ChartTooltip, arial, format_number, measure_text, tooltip_colors, tooltip_position, tooltip_shell,
-};
+use crate::chart::{arial, format_number, measure_text};
+
+use super::sankey::{ChartTooltip, tooltip_colors, tooltip_position, tooltip_shell};
 
 const START_ANGLE: f64 = 1.5 * PI;
 /// How far the slice under the pointer grows.
@@ -150,11 +151,22 @@ impl<'a> PieChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.place(rect);
-            memory.enter(clock, duration);
+            let changed = memory.place(rect) | memory.enter(clock, duration);
+            if !changed {
+                tx.live_only();
+            }
+        });
+        let unmount_lens = Rc::clone(&ui.lens);
+        let unmount_key = key.clone();
+        let unmount = rune::TxHandler::from_erased(move |mut s, tx| {
+            if let Some(memory) = unmount_lens(s.reborrow()).charts.get_mut(&unmount_key) {
+                memory.unmount();
+            }
+            tx.live_only();
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
+        let mut root =
+            el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout).on_unmount_handler(unmount);
         if width <= 0.0 {
             return root;
         }
@@ -242,25 +254,31 @@ impl<'a> PieChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            memory.hover_on(next);
-            if !show_tooltip {
-                return;
+            let mut changed = memory.hover_on(next);
+            if show_tooltip {
+                changed |= memory.point_tip(next, tx);
             }
-            memory.point_tip(next, tx);
+            if !changed {
+                tx.live_only();
+            }
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
         let leave = BoolHandler::from_erased(move |mut s, inside, tx| {
-            if inside {
-                return;
-            }
-            let ui = lens(s.reborrow());
-            if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover_out();
-                if show_tooltip {
-                    memory.point_tip(None, tx);
+            if !inside {
+                let ui = lens(s.reborrow());
+                if let Some(memory) = ui.charts.get_mut(&leave_key) {
+                    let mut changed = memory.hover_out();
+                    if show_tooltip {
+                        changed |= memory.point_tip(None, tx);
+                    }
+                    if !changed {
+                        tx.live_only();
+                    }
+                    return;
                 }
             }
+            tx.live_only();
         });
         // ECharts shows a hand over its slices.
         let cursor = if mem.is_some_and(|m| m.hover.get().is_some()) { Cursor::Pointer } else { Cursor::Default };
@@ -521,7 +539,7 @@ impl Slices {
         state.leaving.retain(|(_, fade)| fade.end() > now);
         let parts = state.parts.iter().map(|part| part.angles.end().max(part.label.end()).max(part.fade.end()));
         let end = parts.chain(state.leaving.iter().map(|(_, fade)| fade.end())).fold(0.0, f64::max);
-        self.until.set(if started.is_some() { end } else { 0.0 });
+        self.until.arm(if started.is_some() { end } else { 0.0 }, now);
         state.view(now)
     }
 
@@ -535,11 +553,16 @@ impl SliceState {
     /// its start while its label fades in, and one that is gone fades.
     fn change(&mut self, targets: &[SliceTarget], resized: bool, now: f64) {
         let at = now + START_DELAY;
-        let mut old: Vec<Option<SlicePart>> = std::mem::take(&mut self.parts).into_iter().map(Some).collect();
+        let prev = std::mem::take(&mut self.parts);
+        let mut index_by_key: HashMap<Key, usize> = HashMap::with_capacity(prev.len());
+        let mut old: Vec<Option<SlicePart>> = Vec::with_capacity(prev.len());
+        for (i, part) in prev.into_iter().enumerate() {
+            index_by_key.entry(part.key.clone()).or_insert(i);
+            old.push(Some(part));
+        }
         for target in targets {
             let place = target.label.place();
-            let part = old.iter_mut().find(|old| old.as_ref().is_some_and(|old| old.key == target.key));
-            let old = part.and_then(Option::take);
+            let old = index_by_key.remove(&target.key).and_then(|i| old[i].take());
             let rank = old.as_ref().map_or(self.next_rank, |old| old.rank);
             self.next_rank = self.next_rank.max(rank + 1);
             let (angles, label, fade) = match old {

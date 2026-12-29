@@ -717,44 +717,68 @@ impl<'a> Sidebar<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let ctx = self.context();
+        let is_mobile = self.config.viewport_width < self.config.mobile_breakpoint;
+        let status = if is_mobile {
+            if self.state.open_mobile { SidebarStatus::Expanded } else { SidebarStatus::Collapsed }
+        } else if self.state.peeking {
+            SidebarStatus::Peeking
+        } else if self.state.open {
+            SidebarStatus::Expanded
+        } else {
+            SidebarStatus::Collapsed
+        };
+        let state = self.state.clone();
+        let ctx = SidebarContext {
+            key: Rc::from(self.key.into_boxed_str()),
+            state,
+            config: self.config,
+            access: self.access,
+            on_open_change: self.on_open_change,
+            on_open_complete: self.on_open_complete,
+            on_width_change: self.on_width_change,
+            is_mobile,
+            status,
+        };
         let main: Vec<El> = self.main;
         let wrapper_key = ctx.keyed("wrapper");
         let mut wrapper = row().key(wrapper_key).w_full().h_full().min_h(0.0).items_start();
-        if self.config.variant == SidebarVariant::Inset {
+        if ctx.config.variant == SidebarVariant::Inset {
             wrapper = wrapper.fill(k.recessed);
         }
-        if self.state.resizing {
+        if ctx.state.resizing {
             wrapper = wrapper.unselectable();
         }
         let mut mut_wrapper = wrapper;
         // The scroll request is performed after layout, when the target item has a rectangle.
-        if let Some((id, align)) = &self.state.pending_scroll {
-            let (access, item, align) = (self.access.clone(), ctx.item_key(id), *align);
+        if let Some((id, align)) = &ctx.state.pending_scroll {
+            let (access, item, align) = (ctx.access.clone(), ctx.item_key(id), *align);
             let viewport = ctx.viewport_key();
             mut_wrapper = mut_wrapper.on_layout_handler(rune::LayoutHandler::from_erased(
                 move |mut s, _rect: [f32; 4], tx: &mut Tx| {
                     if access(s.reborrow()).pending_scroll.take().is_none() {
+                        tx.live_only();
                         return;
                     }
                     scroll::glide_to(tx, viewport.clone(), item.clone(), align);
                 },
             ));
         }
-        if self.config.full_screen_on_mobile {
-            let access = self.access.clone();
+        if ctx.config.full_screen_on_mobile {
+            let access = ctx.access.clone();
             mut_wrapper = mut_wrapper.chain_on_layout_handler(rune::LayoutHandler::from_erased(
-                move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                move |mut s, rect: [f32; 4], tx: &mut Tx| {
                     let st = access(s.reborrow());
                     if (st.measured_width - rect[2]).abs() > 0.01 {
                         st.measured_width = rect[2];
+                    } else {
+                        tx.live_only();
                     }
                 },
             ));
         }
-        if self.config.collapsible == SidebarCollapsible::None {
+        if ctx.config.collapsible == SidebarCollapsible::None {
             let aside = build_uncollapsible(&ctx, self.header, self.body, self.footer, k);
-            match self.config.side {
+            match ctx.config.side {
                 SidebarSide::Left => mut_wrapper.child(aside).children(main),
                 SidebarSide::Right => mut_wrapper.children(main).child(aside),
             }
@@ -763,7 +787,7 @@ impl<'a> Sidebar<'a> {
             mut_wrapper.children(sheets).children(main)
         } else {
             let aside = build_desktop(&ctx, self.header, self.body, self.footer, self.resize_handle, k);
-            match self.config.side {
+            match ctx.config.side {
                 SidebarSide::Left => mut_wrapper.child(aside).children(main),
                 SidebarSide::Right => mut_wrapper.children(main).child(aside),
             }
@@ -872,9 +896,10 @@ fn build_desktop(
         let (hover_access, focus_access) = (ctx.access.clone(), ctx.access.clone());
         let peekable = ctx.config.peekable;
         peek_zone = peek_zone
-            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, _tx| {
+            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                 let st = hover_access(s.reborrow());
                 st.pointer_in_peek = inside;
+                let was_peeking = st.peeking;
                 if inside {
                     if peekable && !st.open {
                         st.peeking = true;
@@ -882,15 +907,22 @@ fn build_desktop(
                 } else if st.peeking {
                     st.peeking = false;
                 }
+                if st.peeking == was_peeking {
+                    tx.live_only();
+                }
             }))
-            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, _tx| {
+            .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, inside, tx| {
                 let st = focus_access(s.reborrow());
+                let was_peeking = st.peeking;
                 if inside {
                     if peekable && !st.open && !st.peeking {
                         st.peeking = true;
                     }
                 } else if st.peeking && !st.pointer_in_peek {
                     st.peeking = false;
+                }
+                if st.peeking == was_peeking {
+                    tx.live_only();
                 }
             }));
     }

@@ -23,9 +23,12 @@ pub(crate) type Key = (String, usize);
 
 /// Names every part, so that parts are found again after a change of data.
 pub(crate) fn keys<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<Key> {
+    let mut counts: HashMap<&'a str, usize> = HashMap::new();
     let mut keys: Vec<Key> = Vec::new();
     for name in names {
-        let earlier = keys.iter().filter(|key| key.0 == name).count();
+        let count = counts.entry(name).or_insert(0);
+        let earlier = *count;
+        *count += 1;
         keys.push((name.to_owned(), earlier));
     }
     keys
@@ -100,6 +103,12 @@ pub(crate) struct Until(Cell<f64>);
 impl Until {
     pub(crate) fn set(&self, clock: f64) {
         self.0.set(clock);
+    }
+
+    /// Arms `until` when it is still in the future. An elapsed deadline is cleared so the final frame already being
+    /// built does not request another poll.
+    pub(crate) fn arm(&self, until: f64, now: f64) {
+        self.0.set(if until > now { until } else { 0.0 });
     }
 
     /// Whether the chart must be drawn again at `clock`, including once more after its motion ends.
@@ -221,7 +230,9 @@ impl Glows {
     }
 
     /// Moves the pointer to `at` and `time`. `strands` says which series have a point at a time.
-    pub(crate) fn go(&mut self, at: Option<(usize, Part)>, time: Option<f64>, strands: &[Strand]) {
+    /// Returns whether the highlighted part or time changed.
+    pub(crate) fn go(&mut self, at: Option<(usize, Part)>, time: Option<f64>, strands: &[Strand]) -> bool {
+        let changed = self.at != at || self.time != time;
         self.looks.resize(strands.len(), [Glow::Plain; 3]);
         let crossed = self.at != at;
         if let Some((index, part)) = self.at.filter(|_| crossed) {
@@ -250,12 +261,15 @@ impl Glows {
             self.touch(index, part, Glow::Lifted);
         }
         self.at = at;
+        changed
     }
 
-    /// The pointer leaves the chart.
-    pub(crate) fn leave(&mut self) {
+    /// The pointer leaves the chart. Returns whether any highlight state was cleared.
+    pub(crate) fn leave(&mut self) -> bool {
+        let had = self.time.is_some() || !self.looks.is_empty();
         self.time = None;
         self.looks.clear();
+        had
     }
 
     /// Bars follow the time alone.

@@ -29,7 +29,7 @@ use rune::BoolHandler;
 pub const ARTIFACTS_ROOT_KEY: &str = "artifacts-root";
 
 type EntryRender = Rc<dyn Fn(&TreeEntry) -> El>;
-type MatchRow = Rc<dyn Fn(&str) -> El>;
+type MatchRow = Rc<dyn Fn(usize, &str) -> El>;
 type CloseHandler = Rc<dyn Fn(StateAccess<'_>, &mut Tx)>;
 
 /// The widths, in percent, that repeat down a skeleton list.
@@ -185,9 +185,11 @@ impl FocusStop {
                 .hover_passes_below()
                 .wheel_passes_below()
                 .a11y_hidden()
-                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, _tx| {
+                .chain_on_focus_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
                     if !on {
                         state.take(s.reborrow(), &own);
+                    } else {
+                        tx.live_only();
                     }
                 }))
         })
@@ -409,8 +411,8 @@ impl ArtifactsFileLabel {
 /// The number of trailing graphemes that a filename keeps at the width of the element `key`.
 /// Before the first layout, it is the count from `filename_tail`.
 pub(crate) fn file_label_tail(key: &str, name: &str, style: TextStyle) -> usize {
-    let owned = name.to_owned();
-    rune::memo::layout_with(key, move |rect| tail_graphemes(&owned, style, rect[2]))
+    rune::memo::layout_with(key, |rect| rect[2])
+        .map(|width| tail_graphemes(name, style, width))
         .unwrap_or_else(|| filename_tail(name))
 }
 
@@ -1607,6 +1609,8 @@ impl<'a> ArtifactsSearchMorph<'a> {
                 let focused = focus_lens.as_ref().is_some_and(|lens| lens.call(s.reborrow()).focused);
                 if !focused {
                     tx.focus(focus_key.clone(), false);
+                } else {
+                    tx.live_only();
                 }
             }));
         }
@@ -1787,6 +1791,7 @@ pub struct ArtifactsMatches<'a> {
     paths: Option<&'a [String]>,
     recent: &'a [String],
     query: String,
+    precomputed: Option<Vec<String>>,
     row: Option<MatchRow>,
     limit: usize,
     show_more: Option<crate::base::On<usize>>,
@@ -1807,6 +1812,7 @@ impl<'a> ArtifactsMatches<'a> {
             paths,
             recent,
             query: query.into(),
+            precomputed: None,
             row: None,
             limit: 50,
             show_more: None,
@@ -1834,7 +1840,19 @@ impl<'a> ArtifactsMatches<'a> {
 
     /// Builds a row for a matching path.
     pub fn row<F: Fn(&str) -> El + 'static>(mut self, row: F) -> Self {
+        self.row = Some(Rc::new(move |_, path| row(path)));
+        self
+    }
+
+    /// Builds a row for a matching path, also passing its visible row index.
+    pub(crate) fn row_indexed<F: Fn(usize, &str) -> El + 'static>(mut self, row: F) -> Self {
         self.row = Some(Rc::new(row));
+        self
+    }
+
+    /// Reuses matches already computed for `paths` and `query`.
+    pub(crate) fn precomputed_matches(mut self, matches: Vec<String>) -> Self {
+        self.precomputed = Some(matches);
         self
     }
 
@@ -1889,7 +1907,8 @@ impl<'a> ArtifactsMatches<'a> {
     /// Builds the matches, their empty state or the incomplete-folder message.
     pub fn build(self, k: &Theme) -> El {
         let labels = labels_or(self.labels);
-        let matches = find_paths(self.paths.unwrap_or(&[]), &self.query, self.recent);
+        let matches =
+            self.precomputed.unwrap_or_else(|| find_paths(self.paths.unwrap_or(&[]), &self.query, self.recent));
         if matches.is_empty() {
             let title = if self.complete {
                 labels.no_file_matches(self.query.trim())
@@ -1913,13 +1932,13 @@ impl<'a> ArtifactsMatches<'a> {
         }
         let limit = self.limit.max(1);
         let visible: Vec<&String> = matches.iter().take(limit).collect();
-        let render = self.row.unwrap_or_else(|| Rc::new(|_| el()));
+        let render = self.row.unwrap_or_else(|| Rc::new(|_, _| el()));
         let count = visible.len();
         let mut list = list_classes(col()).role("list");
         for (index, path) in visible.iter().enumerate() {
             let row_key = match_row_key(&self.key, index);
             let keys = self.key.clone();
-            let row = render(path.as_str()).key(row_key.clone());
+            let row = render(index, path.as_str()).key(row_key.clone());
             let mut item = el().key(index.to_string()).role("listitem").position_in_set(index + 1, count);
             if self.row_keys {
                 item = item.on_key_any(move |event, tx| {

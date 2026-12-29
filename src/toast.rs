@@ -1058,7 +1058,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             .on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
                 lens_layout(s).toasts.stack_rect = Some(rect);
             }))
-            .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, _| {
+            .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx| {
                 let ui = lens_move(s.reborrow());
                 ui.toasts.pointer = Some([p.window_x, p.window_y]);
                 let inside = ui.toasts.stack_rect.is_some_and(|r| {
@@ -1066,21 +1066,31 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
                 });
                 if inside && !ui.toasts.hover {
                     set_hover(ui, true);
+                } else {
+                    tx.live_only();
                 }
             }))
-            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, _| {
+            .on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
                 if !on {
                     let ui = lens_hover(s.reborrow());
                     let inside = ui.toasts.pointer.zip(ui.toasts.stack_rect).is_some_and(|(p, r)| {
                         p[0] >= r[0] && p[0] <= r[0] + r[2] && p[1] >= r[1] && p[1] <= r[1] + r[3]
                     });
-                    if !inside {
+                    if !inside && ui.toasts.hover {
                         set_hover(ui, false);
+                        return;
                     }
                 }
+                tx.live_only();
             }))
             .on_focus_within_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
-                set_focus(lens_focus(s.reborrow()), on && tx.focus_visible());
+                let next = on && tx.focus_visible();
+                let ui = lens_focus(s.reborrow());
+                if ui.toasts.focus != next {
+                    set_focus(ui, next);
+                } else {
+                    tx.live_only();
+                }
             }));
 
     for item in &ui.toasts.items {
@@ -1154,6 +1164,7 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
                 return;
             }
             if ui.toasts.items.iter().any(|t| t.drag.is_some()) {
+                tx.live_only();
                 return;
             }
             let inside = ui.toasts.stack_rect.is_some_and(|r| {
@@ -1163,6 +1174,8 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
                 set_hover(ui, true);
             } else if !inside && ui.toasts.hover {
                 set_hover(ui, false);
+            } else {
+                tx.live_only();
             }
         }),
     );

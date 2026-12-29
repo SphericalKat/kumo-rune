@@ -120,11 +120,10 @@ pub fn root_themed(page: rune::El, layer: Vec<rune::El>, k: &Theme) -> rune::El 
     root_with_highlight(page, layer, k.selection_page)
 }
 
-fn root_with_highlight(page: rune::El, mut layer: Vec<rune::El>, highlight: rune::Color) -> rune::El {
-    let finish = |e| base::selectable_texts(base::colors_at_once(e), highlight);
-    let page = finish(page).instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
-    let watches = base::take_watches(&mut layer);
-    let mut layer: Vec<_> = layer.into_iter().map(|e| base::still_layer(e, finish)).collect();
+fn root_with_highlight(mut page: rune::El, mut layer: Vec<rune::El>, highlight: rune::Color) -> rune::El {
+    base::finish_tree(&mut page, highlight);
+    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let watches = base::prepare_layer(&mut layer, highlight);
     layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
         layer.push(first_fade());

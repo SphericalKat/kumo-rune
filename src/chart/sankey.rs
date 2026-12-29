@@ -3,12 +3,11 @@
 use std::rc::Rc;
 
 use rune::el::handlers::{BoolHandler, LayoutHandler};
-use rune::{
-    Color, Cursor, El, Family, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row, text,
-};
+use rune::{Color, Cursor, El, PointerHandler, Shadow, Shape, StateAccess, TextStyle, TxHandler, col, el, row, text};
 
 use crate::chart::color::{ChartPalette, TextColor};
 use crate::chart::motion::{Channel, lift};
+use crate::chart::{arial, format_number, measure_text};
 use crate::ui::{ChartHover, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -392,21 +391,30 @@ impl<'a> SankeyChart<'a> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.place(rect);
-            memory.enter(clock, ENTER_SECONDS);
+            let changed = memory.place(rect) | memory.enter(clock, ENTER_SECONDS);
+            if !changed {
+                tx.live_only();
+            }
+        });
+        let unmount_lens = Rc::clone(&ui.lens);
+        let unmount_key = key.clone();
+        let unmount = TxHandler::from_erased(move |mut s, tx| {
+            if let Some(memory) = unmount_lens(s.reborrow()).charts.get_mut(&unmount_key) {
+                memory.unmount();
+            }
+            tx.live_only();
         });
 
-        let mut root = el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout);
+        let mut root =
+            el().key(key.clone()).w_full().h(self.height).on_layout_handler(layout).on_unmount_handler(unmount);
 
         if width <= 0.0 {
             return root;
         }
 
-        let mut chart = self.compute(width, k, &raw_hover);
+        let mut chart = self.compute(width, k);
         let hover = raw_hover.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
-        if hover != raw_hover {
-            chart = self.compute(width, k, &hover);
-        }
+        chart.apply_hover(&hover);
         let tip_hover =
             raw_tip.and_then(|h| chart.hit.hit(h.x, h.y).map(|target| ChartHover { target, x: h.x, y: h.y }));
         // Links count after the nodes.
@@ -495,25 +503,31 @@ impl<'a> SankeyChart<'a> {
             let ui = lens(s.reborrow());
             let memory = ui.charts.entry(move_key.clone()).or_default();
             let next = target.map(|target| ChartHover { target, x: p.x, y: p.y });
-            memory.hover_on(next);
-            if !show_tooltip {
-                return;
+            let mut changed = memory.hover_on(next);
+            if show_tooltip {
+                changed |= memory.point_tip(next, tx);
             }
-            memory.point_tip(next, tx);
+            if !changed {
+                tx.live_only();
+            }
         });
         let leave_key = key.clone();
         let lens = Rc::clone(&ui.lens);
         let leave = BoolHandler::from_erased(move |mut s, inside, tx| {
-            if inside {
-                return;
-            }
-            let ui = lens(s.reborrow());
-            if let Some(memory) = ui.charts.get_mut(&leave_key) {
-                memory.hover_out();
-                if show_tooltip {
-                    memory.point_tip(None, tx);
+            if !inside {
+                let ui = lens(s.reborrow());
+                if let Some(memory) = ui.charts.get_mut(&leave_key) {
+                    let mut changed = memory.hover_out();
+                    if show_tooltip {
+                        changed |= memory.point_tip(None, tx);
+                    }
+                    if !changed {
+                        tx.live_only();
+                    }
+                    return;
                 }
             }
+            tx.live_only();
         });
         let press_key = key.clone();
         let lens = Rc::clone(&ui.lens);
@@ -559,7 +573,7 @@ impl<'a> SankeyChart<'a> {
         root.on_pointer_move_local_handler(pointer).on_hover_change_handler(leave).on_press(press).cursor(cursor)
     }
 
-    fn compute(&self, width: f32, k: &Theme, hover: &Option<ChartHover>) -> Chart {
+    fn compute(&self, width: f32, k: &Theme) -> Chart {
         let height = self.height;
         let left = self.left.map_or(width as f64 * 0.05, |inset| inset.resolve(width));
         let right = self.right.map_or(width as f64 * 0.20, |inset| inset.resolve(width));
@@ -584,43 +598,6 @@ impl<'a> SankeyChart<'a> {
             .map(|(i, n)| n.color.or(self.default_node_color).unwrap_or_else(|| ChartPalette::color(i, k)))
             .collect();
 
-        let active = hover.as_ref().map(|h| match h.target {
-            ChartTarget::Node(index) => {
-                let mut nodes = vec![false; self.nodes.len()];
-                let mut edges = vec![false; layout.edges.len()];
-                if index < nodes.len() {
-                    nodes[index] = true;
-                    for (ei, edge) in layout.edges.iter().enumerate() {
-                        if edge.node1 == index || edge.node2 == index {
-                            edges[ei] = true;
-                            nodes[edge.node1] = true;
-                            nodes[edge.node2] = true;
-                        }
-                    }
-                }
-                (nodes, edges)
-            }
-            ChartTarget::Link(index) => {
-                let mut nodes = vec![false; self.nodes.len()];
-                let mut edges = vec![false; layout.edges.len()];
-                if let Some(edge) = layout.edges.get(index) {
-                    edges[index] = true;
-                    nodes[edge.node1] = true;
-                    nodes[edge.node2] = true;
-                }
-                (nodes, edges)
-            }
-            ChartTarget::Slice(_) | ChartTarget::Bubble(_) | ChartTarget::Axis | ChartTarget::Marker(_) => {
-                (vec![true; self.nodes.len()], vec![true; layout.edges.len()])
-            }
-        });
-        let (active_nodes, active_edges) =
-            active.unwrap_or((vec![true; self.nodes.len()], vec![true; layout.edges.len()]));
-        let hovered_edge = hover.as_ref().and_then(|h| match h.target {
-            ChartTarget::Link(index) => Some(index),
-            _ => None,
-        });
-
         let label_style = arial(12.0, 400.0, 12.0);
         let name_style = arial(12.0, 700.0, 12.0);
         let value_stacked = arial(11.0, 400.0, 16.0);
@@ -638,7 +615,6 @@ impl<'a> SankeyChart<'a> {
             let w = node.dx;
             let h = node.dy;
             let color = node_colors[i];
-            let opacity = if active_nodes[i] { 1.0 } else { 0.1 };
             min_x = min_x.min(x);
             max_x = max_x.max(x + w);
             let original = &self.nodes[i];
@@ -693,7 +669,7 @@ impl<'a> SankeyChart<'a> {
                     y: (center - 6.0) as f32,
                 });
             }
-            nodes.push(AbsNode { x, y, w, h, color, opacity });
+            nodes.push(AbsNode { x, y, w, h, color, opacity: 1.0 });
             labels.push(node_labels);
             hit_nodes.push(HitNode { x, y, w, h, index: i });
         }
@@ -721,15 +697,16 @@ impl<'a> SankeyChart<'a> {
                 LinkColor::Gradient => self.link_opacity,
                 LinkColor::Gray => 0.4,
             };
-            let opacity = if hovered_edge == Some(ei) {
-                0.5
-            } else if active_edges[ei] {
-                base
-            } else {
-                base * 0.1
-            };
             let hit_points: Vec<[f32; 2]> = points.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
-            edges.push(AbsEdge { points, color, opacity, source: edge.node1, target: edge.node2, value: edge.value });
+            edges.push(AbsEdge {
+                points,
+                color,
+                opacity: base,
+                base_opacity: base,
+                source: edge.node1,
+                target: edge.node2,
+                value: edge.value,
+            });
             hit_edges.push(HitEdge { points: hit_points, index: ei });
         }
 
@@ -766,6 +743,7 @@ struct AbsEdge {
     points: Vec<[f64; 2]>,
     color: Color,
     opacity: f32,
+    base_opacity: f32,
     source: usize,
     target: usize,
     value: f64,
@@ -822,6 +800,66 @@ struct Tip {
 }
 
 impl Chart {
+    fn apply_hover(&mut self, hover: &Option<ChartHover>) {
+        let Some(h) = hover else {
+            for node in &mut self.nodes {
+                node.opacity = 1.0;
+            }
+            for edge in &mut self.edges {
+                edge.opacity = edge.base_opacity;
+            }
+            return;
+        };
+        let (active_nodes, active_edges, hovered_edge) = match h.target {
+            ChartTarget::Node(index) => {
+                let mut nodes = vec![false; self.nodes.len()];
+                let mut edges = vec![false; self.edges.len()];
+                if index < nodes.len() {
+                    nodes[index] = true;
+                    for (ei, edge) in self.edges.iter().enumerate() {
+                        if edge.source == index || edge.target == index {
+                            edges[ei] = true;
+                            nodes[edge.source] = true;
+                            nodes[edge.target] = true;
+                        }
+                    }
+                }
+                (nodes, edges, None)
+            }
+            ChartTarget::Link(index) => {
+                let mut nodes = vec![false; self.nodes.len()];
+                let mut edges = vec![false; self.edges.len()];
+                if let Some(edge) = self.edges.get(index) {
+                    edges[index] = true;
+                    nodes[edge.source] = true;
+                    nodes[edge.target] = true;
+                }
+                (nodes, edges, Some(index))
+            }
+            ChartTarget::Slice(_) | ChartTarget::Bubble(_) | ChartTarget::Axis | ChartTarget::Marker(_) => {
+                for node in &mut self.nodes {
+                    node.opacity = 1.0;
+                }
+                for edge in &mut self.edges {
+                    edge.opacity = edge.base_opacity;
+                }
+                return;
+            }
+        };
+        for (node, &active) in self.nodes.iter_mut().zip(&active_nodes) {
+            node.opacity = if active { 1.0 } else { 0.1 };
+        }
+        for (ei, (edge, &active)) in self.edges.iter_mut().zip(&active_edges).enumerate() {
+            edge.opacity = if hovered_edge == Some(ei) {
+                0.5
+            } else if active {
+                edge.base_opacity
+            } else {
+                edge.base_opacity * 0.1
+            };
+        }
+    }
+
     fn tooltip(
         &self,
         hover: ChartHover,
@@ -868,16 +906,6 @@ impl Chart {
         let (x, y) = tooltip_position(hover.x, hover.y, w, h, self.width, self.height);
         Some(Tip { x, y, border, content })
     }
-}
-
-/// The Arial font ECharts draws canvas text with.
-pub(crate) fn arial(size: f32, weight: f32, line_height: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named("Arial")).lh(line_height)
-}
-
-/// The width of one line of text.
-pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
-    rune::text::measure(words, &[], style, None).0
 }
 
 /// The tooltip's foreground and background colours.
@@ -946,54 +974,6 @@ fn link_tooltip(
         + measure_text(target, strong);
     let width = head_w.max(measure_text(&value, strong)) + 22.0;
     (content, width, 21.0 + 4.0 + 21.0 + 22.0)
-}
-
-/// Formats a number with commas, as `Number.toLocaleString` does.
-pub fn format_number(value: f64) -> String {
-    if !value.is_finite() {
-        return value.to_string();
-    }
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let negative = rounded < 0.0;
-    let abs = rounded.abs();
-    let mut whole = abs.trunc() as u64;
-    let mut frac = ((abs - abs.trunc()) * 1000.0).round() as u32;
-    if frac >= 1000 {
-        whole += 1;
-        frac -= 1000;
-    }
-    let mut parts = Vec::new();
-    let mut n = whole;
-    loop {
-        parts.push(n % 1000);
-        n /= 1000;
-        if n == 0 {
-            break;
-        }
-    }
-    let mut out = String::new();
-    if negative && (whole != 0 || frac != 0) {
-        out.push('-');
-    }
-    for (i, part) in parts.iter().enumerate().rev() {
-        if i + 1 != parts.len() {
-            out.push_str(&format!("{part:03}"));
-        } else {
-            out.push_str(&part.to_string());
-        }
-        if i != 0 {
-            out.push(',');
-        }
-    }
-    if frac != 0 {
-        let mut digits = format!("{frac:03}");
-        while digits.ends_with('0') {
-            digits.pop();
-        }
-        out.push('.');
-        out.push_str(&digits);
-    }
-    out
 }
 
 #[derive(Clone, Copy)]

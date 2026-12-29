@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
@@ -303,6 +303,148 @@ pub fn build_rows(
     rows
 }
 
+const DIFF_CACHE_LIMIT: usize = 32;
+const DIFF_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+thread_local! {
+    static DIFF_CACHE: RefCell<DiffCache> = RefCell::new(DiffCache::default());
+}
+
+#[derive(Clone)]
+struct CachedFileDiff {
+    diff: Option<Rc<ParsedFileDiff>>,
+    old_lines: Option<Rc<Vec<String>>>,
+    new_lines: Option<Rc<Vec<String>>>,
+    rows: Rc<Vec<DiffRow>>,
+}
+
+#[derive(Default)]
+struct DiffCache {
+    buckets: HashMap<u64, Vec<DiffCacheEntry>>,
+    order: VecDeque<(u64, u64)>,
+    next_id: u64,
+    count: usize,
+}
+
+struct DiffCacheEntry {
+    id: u64,
+    kind: DiffFileKind,
+    patch: Option<String>,
+    old_contents: Option<String>,
+    new_contents: Option<String>,
+    mode: DiffMode,
+    expansions: Vec<(usize, Expansion)>,
+    value: CachedFileDiff,
+}
+
+fn diff_cache_hash(input: &RenderDiffInput, sorted_expansions: &[(usize, Expansion)]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    (input.kind as u8, input.mode as u8).hash(&mut hasher);
+    input.patch.hash(&mut hasher);
+    input.old_contents.hash(&mut hasher);
+    input.new_contents.hash(&mut hasher);
+    for (gap, expansion) in sorted_expansions {
+        (gap, expansion.from_start, expansion.from_end).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+fn compute_diff_value(input: &RenderDiffInput, expansions: &HashMap<usize, Expansion>) -> CachedFileDiff {
+    let diff: Option<ParsedFileDiff> = if input.kind != DiffFileKind::Text {
+        None
+    } else if input.patch.as_deref().is_some_and(|p| !p.is_empty()) {
+        parse_unified_patch(input.patch.as_deref().unwrap_or_default()).into_iter().next()
+    } else if input.old_contents.is_none() && input.new_contents.is_none() {
+        None
+    } else {
+        Some(compute_file_diff(
+            input.old_contents.as_deref().unwrap_or(""),
+            input.new_contents.as_deref().unwrap_or(""),
+            3,
+        ))
+    };
+    let old_lines: Option<Rc<Vec<String>>> = input.old_contents.as_deref().map(|s| Rc::new(diff_source_lines(s)));
+    let new_lines: Option<Rc<Vec<String>>> = input.new_contents.as_deref().map(|s| Rc::new(diff_source_lines(s)));
+    let rows = diff
+        .as_ref()
+        .map(|diff| {
+            build_rows(
+                diff,
+                input.mode,
+                expansions,
+                old_lines.as_deref().map(Vec::as_slice),
+                new_lines.as_deref().map(Vec::as_slice),
+            )
+        })
+        .unwrap_or_default();
+    CachedFileDiff { diff: diff.map(Rc::new), old_lines, new_lines, rows: Rc::new(rows) }
+}
+
+fn cached_diff_rows(input: &RenderDiffInput, expansions: &HashMap<usize, Expansion>) -> CachedFileDiff {
+    let byte_len = input.patch.as_deref().map_or(0, str::len)
+        + input.old_contents.as_deref().map_or(0, str::len)
+        + input.new_contents.as_deref().map_or(0, str::len);
+    if byte_len > DIFF_CACHE_MAX_BYTES {
+        return compute_diff_value(input, expansions);
+    }
+    let mut sorted_expansions: Vec<(usize, Expansion)> =
+        expansions.iter().map(|(&gap, exp)| (gap, exp.clone())).collect();
+    sorted_expansions.sort_unstable_by_key(|(gap, _)| *gap);
+    let hash = diff_cache_hash(input, &sorted_expansions);
+    if let Some(hit) = DIFF_CACHE.with_borrow_mut(|cache| {
+        let bucket = cache.buckets.get(&hash)?;
+        let entry = bucket.iter().find(|entry| {
+            entry.kind == input.kind
+                && entry.mode == input.mode
+                && entry.patch == input.patch
+                && entry.old_contents == input.old_contents
+                && entry.new_contents == input.new_contents
+                && entry.expansions == sorted_expansions
+        })?;
+        let id = entry.id;
+        let value = entry.value.clone();
+        if cache.order.back() != Some(&(hash, id)) {
+            if let Some(pos) = cache.order.iter().position(|&item| item == (hash, id)) {
+                cache.order.remove(pos);
+            }
+            cache.order.push_back((hash, id));
+        }
+        Some(value)
+    }) {
+        return hit;
+    }
+    let value = compute_diff_value(input, expansions);
+    DIFF_CACHE.with_borrow_mut(|cache| {
+        while cache.count >= DIFF_CACHE_LIMIT {
+            let Some((old_hash, old_id)) = cache.order.pop_front() else { break };
+            if let Some(bucket) = cache.buckets.get_mut(&old_hash) {
+                if let Some(pos) = bucket.iter().position(|entry| entry.id == old_id) {
+                    bucket.swap_remove(pos);
+                    cache.count -= 1;
+                }
+                if bucket.is_empty() {
+                    cache.buckets.remove(&old_hash);
+                }
+            }
+        }
+        let id = cache.next_id;
+        cache.next_id += 1;
+        cache.count += 1;
+        cache.order.push_back((hash, id));
+        cache.buckets.entry(hash).or_default().push(DiffCacheEntry {
+            id,
+            kind: input.kind,
+            patch: input.patch.clone(),
+            old_contents: input.old_contents.clone(),
+            new_contents: input.new_contents.clone(),
+            mode: input.mode,
+            expansions: sorted_expansions,
+            value: value.clone(),
+        });
+    });
+    value
+}
+
 /// Tells one set of files from another, for state that must not outlive it.
 fn files_signature(files: &[DiffFile]) -> u64 {
     let mut hasher = DefaultHasher::new();
@@ -357,14 +499,50 @@ struct Chunk {
     tokens: Option<TokenRuns>,
 }
 
+enum HighlightLines {
+    Full(Rc<Vec<String>>),
+    Hunk(Vec<String>),
+}
+
+impl HighlightLines {
+    fn as_slice(&self) -> &[String] {
+        match self {
+            HighlightLines::Full(lines) => lines.as_slice(),
+            HighlightLines::Hunk(lines) => lines.as_slice(),
+        }
+    }
+}
+
+struct LineTokens {
+    runs: TokenRuns,
+    slice: Range<usize>,
+    line_start: usize,
+    line_end: usize,
+}
+
+impl LineTokens {
+    fn is_empty(&self) -> bool {
+        self.slice.is_empty()
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (Range<usize>, Color)> + '_ {
+        let (start, end) = (self.line_start, self.line_end);
+        self.runs[self.slice.clone()].iter().filter_map(move |(range, color)| {
+            let a = range.start.max(start) - start;
+            let b = range.end.min(end) - start;
+            (b > a).then_some((a..b, *color))
+        })
+    }
+}
+
 struct HighlightSide {
     starts: Vec<usize>,
-    runs: Vec<Vec<String>>,
+    runs: Vec<HighlightLines>,
     chunks: HashMap<(usize, usize), Chunk>,
 }
 
 impl HighlightSide {
-    fn create(enabled: bool, full: Option<&[String]>, hunks: &[DiffHunk], old: bool) -> Option<HighlightSide> {
+    fn create(enabled: bool, full: Option<&Rc<Vec<String>>>, hunks: &[DiffHunk], old: bool) -> Option<HighlightSide> {
         if !enabled {
             return None;
         }
@@ -372,7 +550,7 @@ impl HighlightSide {
         let mut runs = Vec::new();
         if let Some(full) = full {
             starts.push(1);
-            runs.push(full.to_vec());
+            runs.push(HighlightLines::Full(Rc::clone(full)));
         } else {
             for hunk in hunks {
                 let mut lines = Vec::new();
@@ -387,14 +565,14 @@ impl HighlightSide {
                 }
                 if !lines.is_empty() {
                     starts.push(first);
-                    runs.push(lines);
+                    runs.push(HighlightLines::Hunk(lines));
                 }
             }
         }
         Some(HighlightSide { starts, runs, chunks: HashMap::new() })
     }
 
-    fn locate(&mut self, lang: CodeLang, number: usize, k: &Theme) -> Option<(TokenRuns, usize, usize)> {
+    fn locate(&mut self, lang: CodeLang, number: usize, k: &Theme) -> Option<LineTokens> {
         let mut lo = 0usize;
         let mut hi = self.starts.len().checked_sub(1)?;
         let mut run: Option<usize> = None;
@@ -411,14 +589,14 @@ impl HighlightSide {
         }
         let run = run?;
         let index = number.checked_sub(self.starts[run])?;
-        let line_len = self.runs[run].len();
+        let line_len = self.runs[run].as_slice().len();
         if index >= line_len {
             return None;
         }
         let block = index / CHUNK_LINES;
         let id = (run, block);
         if !self.chunks.contains_key(&id) {
-            let lines = &self.runs[run];
+            let lines = self.runs[run].as_slice();
             let from = block * CHUNK_LINES;
             let to = lines.len().min(from + CHUNK_LINES);
             let lead_from = from.saturating_sub(CHUNK_LEAD);
@@ -453,18 +631,12 @@ impl HighlightSide {
         }
         let start = chunk.line_starts[at];
         let end = start + chunk.line_lengths[at];
-        let mut line_tokens = Vec::new();
-        for (range, token) in tokens.iter() {
-            if range.start >= end || range.end <= start {
-                continue;
-            }
-            let a = range.start.max(start) - start;
-            let b = range.end.min(end) - start;
-            if b > a {
-                line_tokens.push((a..b, *token));
-            }
+        let first = tokens.partition_point(|(range, _)| range.end <= start);
+        let mut last = first;
+        while last < tokens.len() && tokens[last].0.start < end {
+            last += 1;
         }
-        Some((line_tokens.into(), start, end))
+        Some(LineTokens { runs: tokens, slice: first..last, line_start: start, line_end: end })
     }
 }
 
@@ -475,17 +647,16 @@ struct HighlightCtx {
 }
 
 impl HighlightCtx {
-    fn tokens_for(&mut self, line: &DiffLine, k: &Theme) -> Vec<(Range<usize>, Color)> {
-        let Some(lang) = self.lang else { return Vec::new() };
-        let found = match line.kind {
+    fn tokens_for(&mut self, line: &DiffLine, k: &Theme) -> Option<LineTokens> {
+        let lang = self.lang?;
+        match line.kind {
             DiffLineType::Del => line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, k)),
             DiffLineType::Add => line.new_number.and_then(|n| self.new.as_mut()?.locate(lang, n, k)),
             DiffLineType::Context => line
                 .new_number
                 .and_then(|n| self.new.as_mut().and_then(|side| side.locate(lang, n, k)))
                 .or_else(|| line.old_number.and_then(|n| self.old.as_mut()?.locate(lang, n, k))),
-        };
-        found.map(|(tokens, _, _)| tokens.to_vec()).unwrap_or_default()
+        }
     }
 }
 
@@ -559,38 +730,24 @@ impl<'a> ArtifactsDiffLines<'a> {
         let labels = self.labels;
         let input = &self.input;
         let kind = input.kind;
-        let diff: Option<ParsedFileDiff> = if kind != DiffFileKind::Text {
-            None
-        } else if input.patch.as_deref().is_some_and(|p| !p.is_empty()) {
-            parse_unified_patch(input.patch.as_deref().unwrap_or_default()).into_iter().next()
-        } else if input.old_contents.is_none() && input.new_contents.is_none() {
-            None
-        } else {
-            Some(compute_file_diff(
-                input.old_contents.as_deref().unwrap_or(""),
-                input.new_contents.as_deref().unwrap_or(""),
-                3,
-            ))
-        };
-        let old_lines: Option<Vec<String>> = input.old_contents.as_deref().map(diff_source_lines);
-        let new_lines: Option<Vec<String>> = input.new_contents.as_deref().map(diff_source_lines);
         let empty = HashMap::new();
         let expansions = self.expansions.unwrap_or(&empty);
-        let rows = diff
-            .as_ref()
-            .map(|diff| build_rows(diff, input.mode, expansions, old_lines.as_deref(), new_lines.as_deref()))
-            .unwrap_or_default();
+        let computed = cached_diff_rows(input, expansions);
+        let diff = computed.diff.as_deref();
+        let old_lines = computed.old_lines.as_ref();
+        let new_lines = computed.new_lines.as_ref();
+        let rows = Rc::clone(&computed.rows);
 
-        let approximate = input.approximate || diff.as_ref().is_some_and(|d| d.approximate);
-        let binary = kind == DiffFileKind::Binary || diff.as_ref().is_some_and(|d| d.binary);
+        let approximate = input.approximate || diff.is_some_and(|d| d.approximate);
+        let binary = kind == DiffFileKind::Binary || diff.is_some_and(|d| d.binary);
         let mut placeholder: Option<String> = None;
         if binary {
             placeholder = Some(labels.diff_binary.clone());
         } else if kind == DiffFileKind::TooLarge {
             placeholder = Some(labels.diff_too_large.clone());
-        } else if !diff.as_ref().is_some_and(|d| !d.hunks.is_empty()) {
-            let old_mode = input.old_mode.clone().or_else(|| diff.as_ref().and_then(|d| d.old_mode.clone()));
-            let new_mode = input.new_mode.clone().or_else(|| diff.as_ref().and_then(|d| d.new_mode.clone()));
+        } else if !diff.is_some_and(|d| !d.hunks.is_empty()) {
+            let old_mode = input.old_mode.clone().or_else(|| diff.and_then(|d| d.old_mode.clone()));
+            let new_mode = input.new_mode.clone().or_else(|| diff.and_then(|d| d.new_mode.clone()));
             placeholder = Some(match (old_mode, new_mode) {
                 (Some(old), Some(new)) if old != new => labels.diff_mode_only(&old, &new),
                 _ if input.status == ChangeStatus::Renamed => labels.diff_rename_only.clone(),
@@ -603,24 +760,24 @@ impl<'a> ArtifactsDiffLines<'a> {
 
         let name = base_name(&input.path);
         let digits = {
-            let old_len = old_lines.as_ref().map_or(0, Vec::len);
-            let new_len = new_lines.as_ref().map_or(0, Vec::len);
-            let last = diff.as_ref().and_then(last_number).unwrap_or(0);
+            let old_len = old_lines.map_or(0, |lines| lines.len());
+            let new_len = new_lines.map_or(0, |lines| lines.len());
+            let last = diff.and_then(last_number).unwrap_or(0);
             old_len.max(new_len).max(last).to_string().len()
         };
         let lang = super::code::code_language(&input.path).and_then(CodeLang::from_name);
         let sparse = input.patch.as_ref().is_none_or(|p| p.len() <= MAX_HIGHLIGHT_CHARS);
-        let fits = |text: Option<&str>, lines: Option<&Vec<String>>| match text {
+        let fits = |text: Option<&str>, lines: Option<&Rc<Vec<String>>>| match text {
             None => sparse,
-            Some(text) => text.len() <= MAX_HIGHLIGHT_CHARS && lines.map_or(0, Vec::len) <= MAX_HIGHLIGHT_LINES,
+            Some(text) => text.len() <= MAX_HIGHLIGHT_CHARS && lines.map_or(0, |l| l.len()) <= MAX_HIGHLIGHT_LINES,
         };
-        let old_enabled = fits(input.old_contents.as_deref(), old_lines.as_ref());
-        let new_enabled = fits(input.new_contents.as_deref(), new_lines.as_ref());
-        let hunks: &[DiffHunk] = diff.as_ref().map(|d| d.hunks.as_slice()).unwrap_or(&[]);
+        let old_enabled = fits(input.old_contents.as_deref(), old_lines);
+        let new_enabled = fits(input.new_contents.as_deref(), new_lines);
+        let hunks: &[DiffHunk] = diff.map(|d| d.hunks.as_slice()).unwrap_or(&[]);
         let sides = if lang.is_some() {
             (
-                HighlightSide::create(old_enabled, old_lines.as_deref(), hunks, true),
-                HighlightSide::create(new_enabled, new_lines.as_deref(), hunks, false),
+                HighlightSide::create(old_enabled, old_lines, hunks, true),
+                HighlightSide::create(new_enabled, new_lines, hunks, false),
             )
         } else {
             (None, None)
@@ -634,7 +791,6 @@ impl<'a> ArtifactsDiffLines<'a> {
             gap_key_prefix,
             stop: self.stop.clone(),
         }));
-        let rows = Rc::new(rows);
         let virtual_rows = rows.len() > VIRTUALIZE_ROWS;
         let body = if input.mode == DiffMode::Split {
             split_body(
@@ -934,6 +1090,7 @@ fn gutter(type_: DiffLineType, numbers: Vec<El>, k: &Theme) -> El {
 
 fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &Theme) -> El {
     let tokens = ctx.highlight.tokens_for(line, k);
+    let has_tokens = tokens.as_ref().is_some_and(|t| !t.is_empty());
     let ranges = if line.kind == DiffLineType::Context {
         Vec::new()
     } else {
@@ -956,11 +1113,13 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
         DiffLineType::Context => None,
     };
     let mut text = diff_say(line.text.clone(), DIFF_MONO, k.text_default).nowrap();
-    if !tokens.is_empty() || !ranges.is_empty() {
+    if has_tokens || !ranges.is_empty() {
         let mut bounds: Vec<usize> = vec![0, line.text.len()];
-        for (range, _) in &tokens {
-            bounds.push(range.start.min(line.text.len()));
-            bounds.push(range.end.min(line.text.len()));
+        if let Some(tokens) = &tokens {
+            for (range, _) in tokens.iter() {
+                bounds.push(range.start.min(line.text.len()));
+                bounds.push(range.end.min(line.text.len()));
+            }
         }
         for range in &ranges {
             bounds.push(range.start.min(line.text.len()));
@@ -974,7 +1133,8 @@ fn line_code(line: &DiffLine, pair: Option<&DiffLine>, ctx: &mut RowCtx, k: &The
             if a >= b {
                 continue;
             }
-            let token = tokens.iter().find(|(r, _)| r.start <= a && r.end >= b).map(|(_, t)| *t);
+            let token =
+                tokens.as_ref().and_then(|t| t.iter().find(|(r, _)| r.start <= a && r.end >= b)).map(|(_, c)| c);
             let marked = ranges.iter().any(|r| r.start <= a && r.end >= b);
             let mut color: Option<Color> = None;
             if let Some((bg, ink)) = mark
@@ -2126,8 +2286,14 @@ fn diff_scroll_probe(
             if let Some(path) = state.pending_scroll.take() {
                 target = Some(path);
             }
-            let Some(path) = target else { return };
-            let Some(index) = paths.iter().position(|candidate| candidate == &path) else { return };
+            let Some(path) = target else {
+                tx.live_only();
+                return;
+            };
+            let Some(index) = paths.iter().position(|candidate| candidate == &path) else {
+                tx.live_only();
+                return;
+            };
             tx.scroll_key_to(format!("diff-file-{index}"), 0.0);
         }))
 }

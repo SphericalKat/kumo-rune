@@ -1,7 +1,9 @@
 //! Geographic shapes and the flat projection shared by `BubbleMap` and `ChoroplethMap`.
 
+use std::cell::RefCell;
 use std::f64::consts::FRAC_PI_2;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rune::shape::Path;
 
@@ -117,29 +119,39 @@ impl MapFeature {
 /// ```
 #[derive(Clone)]
 pub struct MapProjection {
+    id: u64,
     project: Rc<dyn Fn([f64; 2]) -> [f64; 2]>,
     unproject: Rc<dyn Fn([f64; 2]) -> [f64; 2]>,
 }
 
 /// Mercator's latitude cutoff, where it stretches toward the poles without bound.
 const MERCATOR_MAX_LAT: f64 = 85.0511;
+const RECT_CACHE_CAP: usize = 8;
+
+static NEXT_PROJECTION_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static MERCATOR: MapProjection = MapProjection {
+        id: 0,
+        project: Rc::new(|point| {
+            let lat = point[1].clamp(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT).to_radians();
+            let x = point[0].to_radians();
+            let y = ((FRAC_PI_2 + lat) / 2.0).tan().ln();
+            [480.0 + 150.0 * x, 250.0 - 150.0 * y]
+        }),
+        unproject: Rc::new(|point| {
+            let x = (point[0] - 480.0) / 150.0;
+            let y = (250.0 - point[1]) / 150.0;
+            [x.to_degrees(), (2.0 * y.exp().atan() - FRAC_PI_2).to_degrees()]
+        }),
+    };
+    static RECT_CACHE: RefCell<Vec<(Option<u64>, [f64; 4])>> = const { RefCell::new(Vec::new()) };
+}
 
 impl MapProjection {
     /// Latitude-clamped Mercator, the default for flat maps.
     pub fn mercator() -> MapProjection {
-        MapProjection {
-            project: Rc::new(|point| {
-                let lat = point[1].clamp(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT).to_radians();
-                let x = point[0].to_radians();
-                let y = ((FRAC_PI_2 + lat) / 2.0).tan().ln();
-                [480.0 + 150.0 * x, 250.0 - 150.0 * y]
-            }),
-            unproject: Rc::new(|point| {
-                let x = (point[0] - 480.0) / 150.0;
-                let y = (250.0 - point[1]) / 150.0;
-                [x.to_degrees(), (2.0 * y.exp().atan() - FRAC_PI_2).to_degrees()]
-            }),
-        }
+        MERCATOR.with(Clone::clone)
     }
 
     /// A projection with your own forward and inverse functions.
@@ -147,7 +159,15 @@ impl MapProjection {
         project: impl Fn([f64; 2]) -> [f64; 2] + 'static,
         unproject: impl Fn([f64; 2]) -> [f64; 2] + 'static,
     ) -> MapProjection {
-        MapProjection { project: Rc::new(project), unproject: Rc::new(unproject) }
+        MapProjection {
+            id: NEXT_PROJECTION_ID.fetch_add(1, Ordering::Relaxed),
+            project: Rc::new(project),
+            unproject: Rc::new(unproject),
+        }
+    }
+
+    fn id(&self) -> u64 {
+        self.id
     }
 
     /// Projects a `[longitude, latitude]` point.
@@ -266,11 +286,54 @@ impl GeoView {
     pub fn ring(&self, ring: &[[f32; 2]]) -> Vec<[f32; 2]> {
         ring.iter().map(|p| self.point([f64::from(p[0]), f64::from(p[1])])).collect()
     }
+
+    /// Cache key capturing every parameter that determines [`GeoView::point`].
+    pub(crate) fn cache_key(&self) -> GeoViewKey {
+        let bits64 = |x: f64| if x == 0.0 { 0.0_f64.to_bits() } else { x.to_bits() };
+        let bits32 = |x: f32| if x == 0.0 { 0.0_f32.to_bits() } else { x.to_bits() };
+        GeoViewKey {
+            projection: self.projection.as_ref().map(MapProjection::id),
+            raw_scale: [bits64(self.raw_scale[0]), bits64(self.raw_scale[1])],
+            raw_offset: [bits64(self.raw_offset[0]), bits64(self.raw_offset[1])],
+            default_center: [bits64(self.default_center[0]), bits64(self.default_center[1])],
+            center: [bits64(self.center[0]), bits64(self.center[1])],
+            zoom: bits64(self.zoom),
+            width: bits32(self.width),
+            height: bits32(self.height),
+            factor: bits64(self.factor),
+            pan: [bits32(self.pan[0]), bits32(self.pan[1])],
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct GeoViewKey {
+    projection: Option<u64>,
+    raw_scale: [u64; 2],
+    raw_offset: [u64; 2],
+    default_center: [u64; 2],
+    center: [u64; 2],
+    zoom: u64,
+    width: u32,
+    height: u32,
+    factor: u64,
+    pan: [u32; 2],
 }
 
 fn projected_rect(projection: Option<&MapProjection>) -> [f64; 4] {
+    let key = projection.map(MapProjection::id);
+    if let Some(cached) = RECT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let index = cache.iter().position(|(k, _)| *k == key)?;
+        let entry = cache.remove(index);
+        let rect = entry.1;
+        cache.push(entry);
+        Some(rect)
+    }) {
+        return cached;
+    }
     let [[x0, y0], [x1, y1]] = BOUNDING_COORDS;
-    if let Some(projection) = projection {
+    let rect = if let Some(projection) = projection {
         let mut min = [f64::INFINITY; 2];
         let mut max = [f64::NEG_INFINITY; 2];
         let mut sample = |a: [f64; 2], b: [f64; 2]| {
@@ -287,11 +350,20 @@ fn projected_rect(projection: Option<&MapProjection>) -> [f64; 4] {
         sample([x1, y0], [x1, y1]);
         sample([x1, y1], [x0, y1]);
         sample([x0, y1], [x1, y0]);
-        return [min[0], min[1], max[0] - min[0], max[1] - min[1]];
-    }
-    let (x, w) = if x1 < x0 { (x1, x0 - x1) } else { (x0, x1 - x0) };
-    let (y, h) = if y1 < y0 { (y1, y0 - y1) } else { (y0, y1 - y0) };
-    [x, y, w, h]
+        [min[0], min[1], max[0] - min[0], max[1] - min[1]]
+    } else {
+        let (x, w) = if x1 < x0 { (x1, x0 - x1) } else { (x0, x1 - x0) };
+        let (y, h) = if y1 < y0 { (y1, y0 - y1) } else { (y0, y1 - y0) };
+        [x, y, w, h]
+    };
+    RECT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() >= RECT_CACHE_CAP {
+            cache.remove(0);
+        }
+        cache.push((key, rect));
+    });
+    rect
 }
 
 /// A circle as a polygon with `steps` points.

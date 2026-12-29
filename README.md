@@ -15,13 +15,13 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune 0.3.0 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
+The Rune revision in kumo-rune 0.3.1 is `fe9b5cfd5409a32d66958d3ecad4645197ae2c75`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75" }
 ```
 
@@ -402,7 +402,7 @@ It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width te
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.0" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",

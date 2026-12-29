@@ -576,29 +576,50 @@ impl<'a> Dropdown<'a> {
         let content_key = headless::content_key(&key);
         let anchor_key = headless::trigger_key(&key);
         let lens = Rc::clone(&self.ui.lens);
-        let memory = self.ui.menus.get(&key).cloned().unwrap_or_default();
+        let mem_ref = self.ui.menus.get(&key);
         let visible = self.ui.is_visible(&key);
         let highlight = self.highlight.clone();
         let app_open = self.open && visible;
-        let open = (self.open || memory.hover.opened) && visible;
-        let enter: Anim = if open && memory.by_keys { Anim::INSTANT } else { curve };
+        let hover_opened = mem_ref.is_some_and(|m| m.hover.opened);
+        let open = (self.open || hover_opened) && visible;
+        let by_keys = mem_ref.is_some_and(|m| m.by_keys);
+        let closed_by_keys = mem_ref.is_some_and(|m| m.closed_by_keys);
+        let sub_closed_by_keys = mem_ref.is_some_and(|m| m.sub_closed_by_keys);
+        let trigger_rect = mem_ref.and_then(|m| m.trigger_rect);
+        let anchor_rect = mem_ref.and_then(|m| m.anchor_rect);
+        let popup_rect = mem_ref.and_then(|m| m.popup_rect);
+        let window = mem_ref.and_then(|m| m.window).or_else(rune::memo::window_size);
+        let enter: Anim = if open && by_keys { Anim::INSTANT } else { curve };
         // A menu whose trigger scrolled out of view closes at once; the other motion of that step keeps its own.
-        let exit: Anim = if !open && (memory.closed_by_keys || !visible) { Anim::INSTANT } else { curve };
+        let exit: Anim = if !open && (closed_by_keys || !visible) { Anim::INSTANT } else { curve };
         let first_id = first_id(&self.entries);
         let last_id = interactive_count(&self.entries).checked_sub(1).map(|at| at.to_string());
         let default_sub = default_sub_id(&self.entries);
-        let height_est = estimate_height(&self.entries);
-        let placed = memory.anchor_rect.or(memory.trigger_rect);
-        let room = placed
-            .zip(memory.window)
-            .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
-        let margin = if room.is_some_and(|room| height_est > room) { 4.5 } else { 5.0 };
-        let w_est = memory.popup_rect.map(|r| r[2]).unwrap_or(144.0);
-        let h_est = memory.popup_rect.map(|r| r[3]).unwrap_or(height_est);
+        let placed = anchor_rect.or(trigger_rect);
         let placement = Placement::from_parts(self.side, self.align);
-        let fp = FloatingPlacement::new(placement).gap(self.side_offset).margin(margin);
-        let resolved = placed.zip(memory.window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
-        let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
+        let (margin, w_est, h_est, fp, side, align) = if open || self.open_on_hover {
+            let height_est = estimate_height(&self.entries);
+            let room = placed
+                .zip(window)
+                .map(|([_, y, _, h], (_, wh))| (y - self.side_offset - 5.0).max(wh - y - h - self.side_offset - 5.0));
+            let margin = if room.is_some_and(|room| height_est > room) { 4.5 } else { 5.0 };
+            let w_est = popup_rect.map(|r| r[2]).unwrap_or(144.0);
+            let h_est = popup_rect.map(|r| r[3]).unwrap_or(height_est);
+            let fp = FloatingPlacement::new(placement).gap(self.side_offset).margin(margin);
+            let resolved = placed.zip(window).map(|(a, win)| fp.compute(edges(a), (w_est, h_est), win));
+            let (side, align) = resolved.map_or((self.side, self.align), |r| (r.side, r.align));
+            (margin, w_est, h_est, fp, side, align)
+        } else {
+            (
+                5.0,
+                144.0,
+                0.0,
+                FloatingPlacement::new(placement).gap(self.side_offset).margin(5.0),
+                self.side,
+                self.align,
+            )
+        };
+        let _ = margin;
         let toggle = self.toggle.clone();
         let complete = self.complete.clone();
         let sub_reports: SubReports = Rc::new(RefCell::new(Vec::new()));
@@ -626,19 +647,26 @@ impl<'a> Dropdown<'a> {
             highlight.clone(),
         );
 
-        // Measures the window so the popup's landing point and origin are known before it opens.
-        let bounds_key = format!("{key}-bounds");
-        let (bl, bk, bb) = (Rc::clone(&lens), key.clone(), bounds_key.clone());
-        layer.push(el().key(bounds_key).absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden().on_layout_any(
-            move |_, tx| {
-                let (lens, key, bounds) = (Rc::clone(&bl), bk.clone(), bb.clone());
-                tx.read_layout_erased(bounds, move |s, rect, _| {
-                    if let Some(r) = rect {
-                        (lens)(s).menus.entry(key.clone()).or_default().window = Some((r[2], r[3]));
-                    }
-                });
-            },
-        ));
+        // Measures the window while open or hoverable so placement knows the viewport bounds.
+        if open || self.open_on_hover {
+            let bounds_key = format!("{key}-bounds");
+            let (bl, bk, bb) = (Rc::clone(&lens), key.clone(), bounds_key.clone());
+            layer.push(el().key(bounds_key).absolute(0.0, 0.0).w_full().h_full().inert().a11y_hidden().on_layout_any(
+                move |_, tx| {
+                    let (lens, key, bounds) = (Rc::clone(&bl), bk.clone(), bb.clone());
+                    tx.read_layout_erased(bounds, move |s, rect, tx| {
+                        if let Some(r) = rect {
+                            let slot = &mut (lens)(s).menus.entry(key.clone()).or_default().window;
+                            if *slot != Some((r[2], r[3])) {
+                                *slot = Some((r[2], r[3]));
+                                return;
+                            }
+                        }
+                        tx.live_only();
+                    });
+                },
+            ));
+        }
 
         let mut trig = trigger.into_trigger(k).focusable(true).press_on_down().press_on_return();
         let visibility = {
@@ -655,10 +683,15 @@ impl<'a> Dropdown<'a> {
             let (lens, key, anchor) = (Rc::clone(&tl), tk.clone(), ta.clone());
             tx.read_layout_erased(anchor.clone(), {
                 let (lens, key) = (Rc::clone(&lens), key.clone());
-                move |s, rect, _| {
+                move |s, rect, tx| {
                     if let Some(r) = rect {
-                        (lens)(s).menus.entry(key.clone()).or_default().trigger_rect = Some(r);
+                        let slot = &mut (lens)(s).menus.entry(key.clone()).or_default().trigger_rect;
+                        if *slot != Some(r) {
+                            *slot = Some(r);
+                            return;
+                        }
                     }
+                    tx.live_only();
                 }
             });
             if let Some(target) = &target {
@@ -698,9 +731,10 @@ impl<'a> Dropdown<'a> {
             pop = pop.wrap_anchored(move |el| anchored_to(&fp, el, &target));
         }
         // While the menu is open, only a submenu can leave the holder.
-        let exit_by_key = if open { memory.sub_closed_by_keys } else { memory.closed_by_keys || !visible };
+        let exit_by_key = if open { sub_closed_by_keys } else { closed_by_keys || !visible };
         let mut popup: Vec<El> = Vec::new();
         if open {
+            let memory = mem_ref.cloned().unwrap_or_default();
             let default_target = if memory.by_keys && memory.active.is_none() {
                 if memory.from_up { last_id.clone() } else { first_id.clone() }
             } else {
@@ -780,7 +814,7 @@ impl<'a> Dropdown<'a> {
             let surface = if dx != 0.0 || dy != 0.0 { surface.offset(dx, dy) } else { surface };
             let surface = watch_window(surface, pointer_watcher(&lens, &key, close.clone(), side, self.close_delay));
             if self.modal && !self.open_on_hover {
-                popup.extend(shield(&anchor_key, memory.trigger_rect, memory.window));
+                popup.extend(shield(&anchor_key, memory.trigger_rect, window));
             }
             popup.extend(hover_mounts(
                 &lens,
@@ -799,11 +833,11 @@ impl<'a> Dropdown<'a> {
                 pop.trigger(trig).build(&mut popup).children(settled(&key, open, enter, exit, self.complete.as_ref()));
             if memory.sub.id.is_some() && memory.sub.hovered {
                 let holes: Vec<[f32; 4]> = [memory.trigger_rect, memory.sub_rect()].into_iter().flatten().collect();
-                popup.extend(shield_holes(&anchor_key, &holes, memory.window));
+                popup.extend(shield_holes(&anchor_key, &holes, window));
             }
             popup.append(&mut sub_layers);
             // A page or a dialog that goes away takes the holder with it, so the holder leaves as the popup does.
-            let leave = match (memory.popup_rect, memory.window) {
+            let leave = match (memory.popup_rect, window) {
                 (Some([x, y, w, h]), Some((ww, wh))) if ww > 0.0 && wh > 0.0 => {
                     Some(HolderLeave { scale: 0.95, origin: [(x + ox * w) / ww, (y + oy * h) / wh], curve })
                 }

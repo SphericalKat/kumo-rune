@@ -28,6 +28,7 @@ pub(crate) struct Hover {
 pub(crate) struct Reach {
     bridge: Option<Bridge>,
     pub(crate) close_at: Option<f64>,
+    close_dispatched: bool,
 }
 
 impl Reach {
@@ -63,6 +64,7 @@ impl Reach {
 
     /// Starts closing a hover panel after its delay, or asks to close it now.
     pub(crate) fn close_after(&mut self, clock: f64, delay: f64) -> Leave {
+        self.close_dispatched = false;
         if delay <= 0.0 {
             self.close_at = None;
             return Leave::Now;
@@ -639,7 +641,18 @@ pub(crate) fn poll(menus: &mut HashMap<String, MenuMemory>, clock: f64, tx: &mut
             }
         }
         if due(m.hover.reach.close_at, clock, tx) {
-            changed = true;
+            if !m.hover.opened {
+                m.hover.reach.close_at = None;
+                m.hover.reach.close_dispatched = false;
+            } else if !m.hover.reach.close_dispatched {
+                m.hover.reach.close_dispatched = true;
+                changed = true;
+            } else {
+                // Menu was unmounted before `hover_mounts` could run `close_root`; stop polling forever.
+                m.hover.opened = false;
+                m.hover.reported = false;
+                m.hover.reach.back();
+            }
         }
         if due(m.sub.open_at, clock, tx) {
             if let Some(id) = m.sub.pending.take() {

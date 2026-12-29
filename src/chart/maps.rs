@@ -2,20 +2,21 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use rune::el::handlers::{BoolHandler, LayoutHandler, MagnifyHandler, PointerHandler, WheelHandler};
 use rune::{
-    Color, Cursor, El, Family, FillRule, LineCap, LineJoin, MagnifyEvent, Path, PointerEvent, Shadow, Shape,
-    StrokeStyle, TextStyle, Tx, TxHandler, WheelEvent, col, el, row, text,
+    Color, Cursor, El, FillRule, LineCap, LineJoin, MagnifyEvent, Path, PointerEvent, Shadow, Shape, StrokeStyle, Tx,
+    TxHandler, WheelEvent, col, el, row,
 };
 
 use crate::base::{On, on};
 use crate::chart::color::ChartPalette;
 use crate::chart::geo::{
-    GeoView, MapGeoJson, MapProjection, circle_outline, circle_points, contains, projected_aspect,
+    GeoView, GeoViewKey, MapGeoJson, MapProjection, circle_outline, circle_points, contains, projected_aspect,
 };
 use crate::chart::motion::{Channel, Ease, Key, LEAVE_SECONDS, SETTLE_SECONDS, START_DELAY, Tween, Until, keys, lift};
+use crate::chart::{arial, arial_text, format_number, measure_text};
 use crate::ui::{ChartHover, ChartMemory, ChartTarget};
 use crate::{Theme, Ui};
 
@@ -362,11 +363,21 @@ impl<'a, T> BubbleMap<'a, T> {
             let clock = tx.clock();
             ui.now = clock;
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.place(rect);
-            memory.enter(clock, ENTER_SECONDS);
+            let changed = memory.place(rect) | memory.enter(clock, ENTER_SECONDS);
+            if !changed {
+                tx.live_only();
+            }
+        });
+        let unmount_lens = Rc::clone(&ui.lens);
+        let unmount_key = key.clone();
+        let unmount = TxHandler::from_erased(move |mut s, tx| {
+            if let Some(memory) = unmount_lens(s.reborrow()).charts.get_mut(&unmount_key) {
+                memory.unmount();
+            }
+            tx.live_only();
         });
 
-        let mut root = el().key(key.clone()).w_full().on_layout_handler(layout);
+        let mut root = el().key(key.clone()).w_full().on_layout_handler(layout).on_unmount_handler(unmount);
         root = match self.height {
             Some(height) => root.h(height),
             None => root.aspect_ratio(aspect.unwrap_or(16.0 / 9.0)),
@@ -443,33 +454,43 @@ impl<'a, T> BubbleMap<'a, T> {
             if roam {
                 tx.set_cursor(p.pressing.then_some(Cursor::Grabbing));
             }
-            let target = {
+            let (target, panned) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
+                let old_pan = memory.pan.get();
                 // As in ECharts, a drag looks for the part under the pointer before it moves the map.
                 let view = map_view(
                     pointer_projection.as_ref(),
                     [p.w, p.h],
                     pointer_center,
                     pointer_zoom,
-                    memory.pan.get(),
+                    old_pan,
                     zoom_factor(memory),
                 );
                 drag_map(memory, &p, roam);
-                hit_bubble(&pointer_hits, &view, [p.x, p.y])
+                (hit_bubble(&pointer_hits, &view, [p.x, p.y]), memory.pan.get() != old_pan)
             };
-            let old;
+            let (old, mut changed);
             {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
                 old = memory.hover.get().and_then(|h| h.bubble());
-                memory.hover_on(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
-                memory.point_tip(memory.hover.get(), tx);
+                changed = panned
+                    | memory.hover_on(target.map(|index| ChartHover {
+                        target: ChartTarget::Bubble(index),
+                        x: p.x,
+                        y: p.y,
+                    }));
+                changed |= memory.point_tip(memory.hover.get(), tx);
             }
             if old != target
                 && let Some(cb) = &hover_cb
             {
                 cb(target).call(s.reborrow(), tx);
+                changed = true;
+            }
+            if !changed {
+                tx.live_only();
             }
         });
         let leave_key = key.clone();
@@ -477,27 +498,32 @@ impl<'a, T> BubbleMap<'a, T> {
         let leave_cb = self.on_bubble_hover;
         let leave = BoolHandler::from_erased(move |mut s, inside, tx: &mut Tx| {
             if inside {
+                tx.live_only();
                 return;
             }
             if roam {
                 tx.set_cursor(None);
             }
-            let old;
+            let (old, mut changed);
             {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
                     old = memory.hover.get().and_then(|h| h.bubble());
-                    memory.hover_out();
-                    memory.point_tip(None, tx);
+                    changed = memory.hover_out() | memory.point_tip(None, tx);
                 } else {
                     old = None;
+                    changed = false;
                 }
             }
             if old.is_some()
                 && let Some(cb) = &leave_cb
             {
                 cb(None).call(s.reborrow(), tx);
+                changed = true;
+            }
+            if !changed {
+                tx.live_only();
             }
         });
         let press_key = key.clone();
@@ -602,24 +628,30 @@ impl Bubbles {
         let same = state.size == size && state.parts.iter().map(|part| (&part.0, &part.1)).eq(names.iter().zip(points));
         state.size = size;
         if !same {
-            let mut old: Vec<_> = std::mem::take(&mut state.parts).into_iter().map(Some).collect();
+            let prev = std::mem::take(&mut state.parts);
+            let mut index_by_key: HashMap<Key, usize> = HashMap::with_capacity(prev.len());
+            let mut old: Vec<Option<(BubblePoint, Tween<1>, usize)>> = Vec::with_capacity(prev.len());
+            for (i, (key, point, share, rank)) in prev.into_iter().enumerate() {
+                index_by_key.entry(key).or_insert(i);
+                old.push(Some((point, share, rank)));
+            }
             for (key, point) in names.into_iter().zip(points) {
-                let part = old.iter_mut().find(|old| old.as_ref().is_some_and(|old| old.0 == key));
-                let (share, rank) = match part.and_then(Option::take) {
-                    Some(old) => (Tween::still([1.0]), old.3),
+                let matched = index_by_key.remove(&key).and_then(|i| old[i].take());
+                let (share, rank) = match matched {
+                    Some((_, _, rank)) => (Tween::still([1.0]), rank),
                     None => (Tween::new([0.0], [1.0], at, ENTER_SECONDS, Ease::CubicInOut), state.next_rank),
                 };
                 state.next_rank = state.next_rank.max(rank + 1);
                 state.parts.push((key, point.clone(), share, rank));
             }
-            for (_, point, share, _) in old.into_iter().flatten() {
+            for (point, share, _) in old.into_iter().flatten() {
                 let share = Tween::new(share.now(at), [0.0], at, LEAVE_SECONDS, Ease::CubicOut);
                 state.leaving.push((point, share));
             }
         }
         state.leaving.retain(|(_, share)| share.end() > now);
         let ends = state.parts.iter().map(|part| part.2.end()).chain(state.leaving.iter().map(|gone| gone.1.end()));
-        self.until.set(if started.is_some() { ends.fold(0.0, f64::max) } else { 0.0 });
+        self.until.arm(if started.is_some() { ends.fold(0.0, f64::max) } else { 0.0 }, now);
         let leaving = state.leaving.iter().map(|(point, share)| (point.clone(), share.now(now)[0])).collect();
         (state.parts.iter().map(|part| (part.2.now(now)[0], part.3)).collect(), leaving)
     }
@@ -889,11 +921,15 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let resolved_max = self.max.unwrap_or(if vmax > vmin { vmax } else { vmin + 1.0 });
         let colors = self.color_range.clone().unwrap_or_else(|| palette_colors.scale.to_vec());
         let no_data = self.no_data_color.unwrap_or(palette_colors.area);
+        let mut name_index: HashMap<&str, usize> = HashMap::with_capacity(names.len());
+        for (i, name) in names.iter().enumerate() {
+            name_index.entry(name.as_str()).or_insert(i);
+        }
         let feature_row: Vec<Option<usize>> = self
             .geo
             .features
             .iter()
-            .map(|feature| names.iter().position(|name| feature.property(&self.name_property) == Some(name.as_str())))
+            .map(|feature| feature.property(&self.name_property).and_then(|name| name_index.get(name).copied()))
             .collect();
 
         let lens = Rc::clone(&ui.lens);
@@ -902,9 +938,19 @@ impl<'a, T> ChoroplethMap<'a, T> {
             let ui = lens(s.reborrow());
             ui.now = tx.clock();
             let memory = ui.charts.entry(layout_key.clone()).or_default();
-            memory.place(rect);
+            if !memory.place(rect) {
+                tx.live_only();
+            }
         });
-        let mut root = el().key(key.clone()).w_full().on_layout_handler(layout);
+        let unmount_lens = Rc::clone(&ui.lens);
+        let unmount_key = key.clone();
+        let unmount = TxHandler::from_erased(move |mut s, tx| {
+            if let Some(memory) = unmount_lens(s.reborrow()).charts.get_mut(&unmount_key) {
+                memory.unmount();
+            }
+            tx.live_only();
+        });
+        let mut root = el().key(key.clone()).w_full().on_layout_handler(layout).on_unmount_handler(unmount);
         root = match self.height {
             Some(height) => root.h(height),
             None => root.aspect_ratio(aspect.unwrap_or(16.0 / 9.0)),
@@ -942,8 +988,9 @@ impl<'a, T> ChoroplethMap<'a, T> {
                 })
                 .collect();
             let mut shape = close_borders(Shape::new(), &borders, &view, &fills);
-            for (feature, &fill) in geo.features.iter().zip(&fills) {
-                shape = shape.fill_path_with(&region_path(&view, feature), FillRule::NonZero, fill);
+            let projected = projected_features(&geo, &view);
+            for (feature, &fill) in projected.iter().zip(&fills) {
+                shape = shape.fill_path_with(&feature.path, FillRule::NonZero, fill);
             }
             shape
         };
@@ -1013,24 +1060,30 @@ impl<'a, T> ChoroplethMap<'a, T> {
             if roam {
                 tx.set_cursor(p.pressing.then_some(Cursor::Grabbing));
             }
-            let (target, old_target) = {
+            let (target, old_target, mut changed) = {
                 let ui = lens(s.reborrow());
                 let memory = ui.charts.entry(pointer_key.clone()).or_default();
                 let old = memory.hover.get().and_then(|h| h.bubble());
+                let old_pan = memory.pan.get();
                 let view = map_view(
                     pointer_projection.as_ref(),
                     [p.w, p.h],
                     pointer_center,
                     pointer_zoom,
-                    memory.pan.get(),
+                    old_pan,
                     zoom_factor(memory),
                 );
                 drag_map(memory, &p, roam);
                 let target = hit_region(&geo_hit, &view, [p.x, p.y]);
-                memory.hover_on(target.map(|index| ChartHover { target: ChartTarget::Bubble(index), x: p.x, y: p.y }));
+                let mut changed = (memory.pan.get() != old_pan)
+                    | memory.hover_on(target.map(|index| ChartHover {
+                        target: ChartTarget::Bubble(index),
+                        x: p.x,
+                        y: p.y,
+                    }));
                 // A region without a row has a tooltip too, but an empty one.
-                memory.point_tip(memory.hover.get(), tx);
-                (target, old)
+                changed |= memory.point_tip(memory.hover.get(), tx);
+                (target, old, changed)
             };
             if old_target != target {
                 let next_row = target.and_then(|index| rows_hit.get(index).copied().flatten());
@@ -1039,7 +1092,11 @@ impl<'a, T> ChoroplethMap<'a, T> {
                     && let Some(cb) = &hover_cb
                 {
                     cb(next_row).call(s.reborrow(), tx);
+                    changed = true;
                 }
+            }
+            if !changed {
+                tx.live_only();
             }
         });
         let leave_key = key.clone();
@@ -1048,28 +1105,33 @@ impl<'a, T> ChoroplethMap<'a, T> {
         let leave_rows = Rc::new(feature_row.clone());
         let leave = BoolHandler::from_erased(move |mut s, inside, tx: &mut Tx| {
             if inside {
+                tx.live_only();
                 return;
             }
             if roam {
                 tx.set_cursor(None);
             }
-            let old_row;
+            let (old_row, mut changed);
             {
                 let ui = lens(s.reborrow());
                 if let Some(memory) = ui.charts.get_mut(&leave_key) {
                     memory.last_pointer = None;
                     let old = memory.hover.get().and_then(|h| h.bubble());
                     old_row = old.and_then(|index| leave_rows.get(index).copied().flatten());
-                    memory.hover_out();
-                    memory.point_tip(None, tx);
+                    changed = memory.hover_out() | memory.point_tip(None, tx);
                 } else {
                     old_row = None;
+                    changed = false;
                 }
             }
             if old_row.is_some()
                 && let Some(cb) = &leave_cb
             {
                 cb(None).call(s.reborrow(), tx);
+                changed = true;
+            }
+            if !changed {
+                tx.live_only();
             }
         });
         let press_key = key.clone();
@@ -1180,24 +1242,90 @@ fn zoom_by(memory: &mut ChartMemory, turned: f32, at: [f32; 2], base_zoom: f32) 
     true
 }
 
-fn region_path(view: &GeoView, feature: &crate::MapFeature) -> Path {
-    let mut path = Path::new();
-    for polygon in &feature.polygons {
-        for ring in polygon {
-            if ring.len() < 3 {
-                continue;
-            }
-            let points = view.ring(ring);
-            if let Some((&first, rest)) = points.split_first() {
-                path = path.move_to(first);
-                for &point in rest {
-                    path = path.line_to(point);
+const PROJECTED_CACHE_CAP: usize = 8;
+
+struct ProjectedFeature {
+    path: Path,
+    polygons: Vec<Vec<Vec<[f32; 2]>>>,
+    bbox: [f32; 4],
+}
+
+struct ProjectedEntry {
+    geo: Weak<MapGeoJson>,
+    len: usize,
+    view: GeoViewKey,
+    features: Rc<[ProjectedFeature]>,
+}
+
+thread_local! {
+    static PROJECTED_CACHE: RefCell<Vec<ProjectedEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+fn projected_features(geo: &Rc<MapGeoJson>, view: &GeoView) -> Rc<[ProjectedFeature]> {
+    let view_key = view.cache_key();
+    let len = geo.features.len();
+    if let Some(cached) = PROJECTED_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        let index = cache.iter().position(|entry| {
+            entry.len == len && entry.view == view_key && entry.geo.upgrade().is_some_and(|g| Rc::ptr_eq(&g, geo))
+        })?;
+        let entry = cache.remove(index);
+        let features = Rc::clone(&entry.features);
+        cache.push(entry);
+        Some(features)
+    }) {
+        return cached;
+    }
+
+    let mut features = Vec::with_capacity(len);
+    for feature in &geo.features {
+        let mut path = Path::new();
+        let mut polygons = Vec::with_capacity(feature.polygons.len());
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for polygon in &feature.polygons {
+            let mut rings = Vec::with_capacity(polygon.len());
+            for ring in polygon {
+                if ring.len() < 3 {
+                    continue;
                 }
-                path = path.close();
+                let points = view.ring(ring);
+                if let Some((&first, rest)) = points.split_first() {
+                    path = path.move_to(first);
+                    min_x = min_x.min(first[0]);
+                    min_y = min_y.min(first[1]);
+                    max_x = max_x.max(first[0]);
+                    max_y = max_y.max(first[1]);
+                    for &point in rest {
+                        path = path.line_to(point);
+                        min_x = min_x.min(point[0]);
+                        min_y = min_y.min(point[1]);
+                        max_x = max_x.max(point[0]);
+                        max_y = max_y.max(point[1]);
+                    }
+                    path = path.close();
+                }
+                rings.push(points);
+            }
+            if !rings.is_empty() {
+                polygons.push(rings);
             }
         }
+        features.push(ProjectedFeature { path, polygons, bbox: [min_x, min_y, max_x, max_y] });
     }
-    path
+
+    let features: Rc<[ProjectedFeature]> = features.into();
+    PROJECTED_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache.retain(|entry| entry.geo.strong_count() > 0);
+        if cache.len() >= PROJECTED_CACHE_CAP {
+            cache.remove(0);
+        }
+        cache.push(ProjectedEntry { geo: Rc::downgrade(geo), len, view: view_key, features: Rc::clone(&features) });
+    });
+    features
 }
 
 /// The borders that two regions of a map share.
@@ -1291,12 +1419,12 @@ fn under_color(lower: Color, upper: f32) -> Color {
     lower.alpha(1.0 - (1.0 - (lower.a + upper) / 2.0) / through)
 }
 
-fn draw_land(mut shape: Shape, geo: &MapGeoJson, view: &GeoView, color: Color) -> Shape {
+fn draw_land(mut shape: Shape, geo: &Rc<MapGeoJson>, view: &GeoView, color: Color) -> Shape {
     let style = StrokeStyle::new().with_cap(LineCap::Butt).with_join(LineJoin::Miter).with_miter_limit(10.0);
-    for feature in &geo.features {
-        let path = region_path(view, feature);
-        shape = shape.fill_path_with(&path, FillRule::NonZero, color);
-        shape = shape.stroke_path_styled(&path, 0.5, &style, color);
+    let projected = projected_features(geo, view);
+    for feature in projected.iter() {
+        shape = shape.fill_path_with(&feature.path, FillRule::NonZero, color);
+        shape = shape.stroke_path_styled(&feature.path, 0.5, &style, color);
     }
     shape
 }
@@ -1310,18 +1438,23 @@ fn hit_bubble(hits: &[BubbleHit], view: &GeoView, point: [f32; 2]) -> Option<usi
     })
 }
 
-fn hit_region(geo: &MapGeoJson, view: &GeoView, point: [f32; 2]) -> Option<usize> {
-    geo.features.iter().enumerate().rev().find_map(|(i, feature)| {
-        let polygons: Vec<Vec<Vec<[f32; 2]>>> =
-            feature.polygons.iter().map(|polygon| polygon.iter().map(|ring| view.ring(ring)).collect()).collect();
-        contains(&polygons, point).then_some(i)
+fn hit_region(geo: &Rc<MapGeoJson>, view: &GeoView, point: [f32; 2]) -> Option<usize> {
+    let projected = projected_features(geo, view);
+    projected.iter().enumerate().rev().find_map(|(i, feature)| {
+        let [min_x, min_y, max_x, max_y] = feature.bbox;
+        if point[0] < min_x || point[0] > max_x || point[1] < min_y || point[1] > max_y {
+            return None;
+        }
+        contains(&feature.polygons, point).then_some(i)
     })
 }
 
 fn srgb_bytes(color: Color) -> [f64; 3] {
-    let hex = color.hex();
-    let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).map_or(0.0, f64::from);
-    [byte(1), byte(3), byte(5)]
+    let byte = |linear: f32| {
+        let encoded = if linear <= 0.003_130_8 { linear * 12.92 } else { 1.055 * linear.powf(1.0 / 2.4) - 0.055 };
+        f64::from((encoded * 255.0).round() as u8)
+    };
+    [byte(color.r), byte(color.g), byte(color.b)]
 }
 
 fn scale_color(stops: &[Color], value: f64, min: f64, max: f64) -> Color {
@@ -1342,25 +1475,6 @@ fn scale_color(stops: &[Color], value: f64, min: f64, max: f64) -> Color {
     let b = srgb_bytes(right_color);
     let channel = |i: usize| (a[i] + (b[i] - a[i]) * dv).round().clamp(0.0, 255.0) as u8;
     Color::srgb_u8(channel(0), channel(1), channel(2))
-}
-
-pub(crate) fn arial(size: f32, weight: f32, line_height: f32) -> TextStyle {
-    TextStyle::new(size, weight).family(Family::Named("Arial")).lh(line_height)
-}
-
-pub(crate) fn arial_shift(style: TextStyle) -> f32 {
-    let (up, down) = (0.9052734, 0.2119141);
-    let (up, down, line) = (up * style.size, down * style.size, style.line_px());
-    let browser = up.round() + ((line - up.round() - down.round()) / 2.0).floor();
-    browser - ((line - up - down) / 2.0 + up)
-}
-
-pub(crate) fn arial_text(words: impl Into<String>, style: TextStyle, color: Color) -> El {
-    text(words.into()).font(style).color(color).offset(0.0, arial_shift(style))
-}
-
-pub(crate) fn measure_text(words: &str, style: TextStyle) -> f32 {
-    rune::text::measure(words, &[], style, None).0
 }
 
 /// How high a line of 12-point text is among 13-point text in a browser.
@@ -1419,52 +1533,4 @@ fn tooltip_place(pointer: [f32; 2], [width, height]: [f32; 2], view: [f32; 2]) -
         if pointer[0] + width + 20.0 + 2.0 > view[0] { pointer[0] - width - 20.0 } else { pointer[0] + 20.0 },
         if pointer[1] + height + 20.0 > view[1] { pointer[1] - height - 20.0 } else { pointer[1] + 20.0 },
     ]
-}
-
-/// Formats a number with commas, as `Number.toLocaleString` does.
-pub fn format_number(value: f64) -> String {
-    if !value.is_finite() {
-        return value.to_string();
-    }
-    let rounded = (value * 1000.0).round() / 1000.0;
-    let negative = rounded < 0.0;
-    let abs = rounded.abs();
-    let mut whole = abs.trunc() as u64;
-    let mut frac = ((abs - abs.trunc()) * 1000.0).round() as u32;
-    if frac >= 1000 {
-        whole += 1;
-        frac -= 1000;
-    }
-    let mut parts = Vec::new();
-    let mut n = whole;
-    loop {
-        parts.push(n % 1000);
-        n /= 1000;
-        if n == 0 {
-            break;
-        }
-    }
-    let mut out = String::new();
-    if negative && (whole != 0 || frac != 0) {
-        out.push('-');
-    }
-    for (i, part) in parts.iter().enumerate().rev() {
-        if i + 1 != parts.len() {
-            out.push_str(&format!("{part:03}"));
-        } else {
-            out.push_str(&part.to_string());
-        }
-        if i != 0 {
-            out.push(',');
-        }
-    }
-    if frac != 0 {
-        let mut digits = format!("{frac:03}");
-        while digits.ends_with('0') {
-            digits.pop();
-        }
-        out.push('.');
-        out.push_str(&digits);
-    }
-    out
 }

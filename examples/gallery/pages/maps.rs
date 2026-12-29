@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::rc::Rc;
 
 use kumo_rune::{
@@ -9,7 +10,7 @@ use super::Demos;
 
 pub struct State {
     // code: Cloudflare Locations | Bubble Map | Choropleth Map
-    world: Rc<MapGeoJson>,
+    world: OnceCell<Rc<MapGeoJson>>,
     // end
     // code: Cloudflare Availability Locations
     globe: GlobeState,
@@ -18,10 +19,7 @@ pub struct State {
 
 impl Default for State {
     fn default() -> State {
-        State {
-            world: Rc::new(MapGeoJson::parse_compact(include_str!("../assets/world.txt"))),
-            globe: GlobeState::default(),
-        }
+        State { world: OnceCell::new(), globe: GlobeState::default() }
     }
 }
 
@@ -188,7 +186,9 @@ pub fn globe(s: &crate::State, k: &'static Theme) -> El {
 
 pub fn demos(s: &crate::State, k: &'static Theme, _: &mut Vec<El>) -> Demos {
     // code: Cloudflare Locations | Bubble Map | Choropleth Map
-    let world = Rc::clone(&s.pages.maps.world);
+    let world = Rc::clone(
+        s.pages.maps.world.get_or_init(|| Rc::new(MapGeoJson::parse_compact(include_str!("../assets/world.txt")))),
+    );
     // end
 
     // code: Cloudflare Locations

@@ -382,8 +382,8 @@ impl Slider {
                 let used = |low: bool| {
                     let name = name.clone();
                     BoolHandler::from_erased(move |_, focused, tx| {
-                        if focused && tx.focus_visible() {
-                            use_thumb(tx, &name, low);
+                        if !(focused && tx.focus_visible() && use_thumb(tx, &name, low)) {
+                            tx.live_only();
                         }
                     })
                 };
@@ -417,6 +417,7 @@ impl Slider {
                     content =
                         content.press_group().on_pressing_change_handler(BoolHandler::from_erased(|_, down, tx| {
                             tx.set_cursor(down.then_some(Cursor::Grabbing));
+                            tx.live_only();
                         }));
                 }
                 if let Some(change) = self.change {
@@ -468,10 +469,10 @@ fn in_window(tx: &Tx, slider: &str) -> (Option<String>, String) {
     (tx.window_key().map(str::to_owned), slider.to_owned())
 }
 
-/// Notes the thumb that was used last in the window of `tx`.
-fn use_thumb(tx: &Tx, slider: &str, low: bool) {
+/// Notes the thumb that was used last in the window of `tx`. Returns whether it changed.
+fn use_thumb(tx: &Tx, slider: &str, low: bool) -> bool {
     let at = in_window(tx, slider);
-    LOW_LAST.with_borrow_mut(|l| if low { l.insert(at) } else { l.remove(&at) });
+    LOW_LAST.with_borrow_mut(|l| if low { l.insert(at) } else { l.remove(&at) })
 }
 
 /// The default distance that Page Up, Page Down, and Shift with an arrow key move a value.

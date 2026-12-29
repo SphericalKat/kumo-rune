@@ -57,6 +57,7 @@ pub(crate) fn fading_outline(e: El, radius: f32, ink: Color, k: &Theme) -> El {
                     OUTLINE.with(|o| o.set(1.0));
                 });
             }
+            tx.live_only();
         }))
         .child(ring.focus_ring(2.0, 0.0, browser_focus(k)).live_opacity(fade).inert())
 }

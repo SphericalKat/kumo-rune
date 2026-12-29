@@ -374,8 +374,13 @@ fn demo_options(namespaces: Vec<String>) -> ArtifactsOptions {
 }
 
 fn measure() -> LayoutHandler {
-    LayoutHandler::from_erased(|s: StateAccess<'_>, rect: [f32; 4], _: &mut rune::Tx| {
-        state(s.downcast::<crate::State>()).width = rect[2];
+    LayoutHandler::from_erased(|s: StateAccess<'_>, rect: [f32; 4], tx: &mut rune::Tx| {
+        let state = state(s.downcast::<crate::State>());
+        if (state.width - rect[2]).abs() < 0.01 {
+            tx.live_only();
+        } else {
+            state.width = rect[2];
+        }
     })
 }
 
