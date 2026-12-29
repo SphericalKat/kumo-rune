@@ -253,13 +253,17 @@ impl<'a> InputGroup<'a> {
     }
 
     /// The group as a toolbar item: it has no border of its own.
-    pub(crate) fn in_toolbar(mut self, corners: [f32; 4], k: &Theme) -> El {
+    pub(crate) fn in_toolbar(mut self, corners: [f32; 4], bar_disabled: bool, k: &Theme) -> El {
         let error = self.error.take();
-        let control = self.ringless().build_control(k).corners(corners);
+        let control = self.ringless().build_control_inner(bar_disabled, k).corners(corners);
         framed(control, error, k).grow(1.0).min_w(0.0)
     }
 
     fn build_control(self, k: &Theme) -> El {
+        self.build_control_inner(false, k)
+    }
+
+    fn build_control_inner(self, buttons_disabled: bool, k: &Theme) -> El {
         let t = tokens(self.size);
         let name = self.label.unwrap_or_else(|| self.placeholder.clone());
         let has_start = !self.start.is_empty() || self.start_button.is_some();
@@ -324,9 +328,10 @@ impl<'a> InputGroup<'a> {
 
         let addon = |els: Vec<El>, pad: (f32, f32)| row().items_center().gap(6.0).pl(pad.0).pr(pad.1).children(els);
 
+        let lock_buttons = self.disabled || buttons_disabled;
         let start_button_el = self.start_button.map(|b| {
             let mut b = (*b).ghost().size(compact(self.size)).icon_size(t.icon);
-            if self.disabled {
+            if lock_buttons {
                 b = b.disabled(true);
             }
             b.focus_ring(1.5, k.focus_soft()).with(|e| e.layer_opacity(1.0)).build(k)
@@ -340,7 +345,7 @@ impl<'a> InputGroup<'a> {
         let start_addon = has_start.then(|| addon(start_els, (start_pad, 0.0)));
         let end_button_el = self.end_button.map(|b| {
             let mut b = (*b).ghost().size(compact(self.size)).icon_size(t.icon);
-            if self.disabled {
+            if lock_buttons {
                 b = b.disabled(true);
             }
             b.focus_ring(1.5, k.focus_soft()).with(|e| e.layer_opacity(1.0)).build(k)
@@ -409,7 +414,7 @@ impl<'a> InputGroup<'a> {
             let mut root = root_row().child(zone);
             let last = self.buttons.len() - 1;
             for (i, b) in self.buttons.into_iter().enumerate() {
-                root = root.child(direct_button(b, self.size, self.disabled, i == last, k));
+                root = root.child(direct_button(b, self.size, lock_buttons, i == last, k));
             }
             root
         } else if individual {
@@ -436,7 +441,7 @@ impl<'a> InputGroup<'a> {
             }
             let last = self.buttons.len() - 1;
             for (i, b) in self.buttons.into_iter().enumerate() {
-                root = root.child(direct_button(b, self.size, self.disabled, i == last, k));
+                root = root.child(direct_button(b, self.size, lock_buttons, i == last, k));
             }
             root
         } else {

@@ -308,8 +308,9 @@ mod press_tests {
 
                 let bare = Checkbox::new("", checked).build(k);
                 assert_press_tree_valid("checkbox bare", &bare);
-                assert!(!has_press_group(&bare), "bare checkbox must not set press_group on itself");
+                assert!(has_press_group(&bare), "bare checkbox should own press_group for its inner visual face");
                 assert!(!has_group_press(&bare), "bare checkbox must not set group_press on itself");
+                assert!(!has_press_scale(&bare), "bare checkbox outer focus-ring box must not scale");
             }
             let disabled = Checkbox::new("Agree", true).disabled(true).build(k);
             assert_no_press_feedback("checkbox disabled", &disabled);
@@ -386,6 +387,20 @@ mod press_tests {
             let disabled_item = Toolbar::new("Format").button(Button::new("Bold").key("bold").disabled(true)).build(k);
             let locked_item = find_by_key(&disabled_item, "bold").expect("disabled toolbar item");
             assert_no_press_feedback("disabled toolbar item", locked_item);
+
+            let edit = TextEdit::default();
+            let disabled_group = Toolbar::new("Search")
+                .disabled(true)
+                .input_group(
+                    InputGroup::new(&edit)
+                        .start_button(Button::icon_only(&icons::MAGNIFYING_GLASS, "Search").key("ig-start"))
+                        .button(Button::new("Go").key("ig-end")),
+                )
+                .build(k);
+            for key in ["ig-start", "ig-end"] {
+                let btn = find_by_key(&disabled_group, key).expect("disabled toolbar input_group button");
+                assert_no_press_feedback("disabled toolbar input_group button", btn);
+            }
         }
     }
 

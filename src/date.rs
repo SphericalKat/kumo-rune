@@ -12,7 +12,7 @@ use rune_headless::{
 
 use crate::base::{
     EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_LG, focus_ring, glyph, hover_wash, press_overlay_feel, press_surface,
-    recolor, ringed, say, still,
+    pressed_tone, recolor, ringed, say, still,
 };
 use crate::type_::{BASE, XS, tabular, weight};
 use crate::ui::lens;
@@ -1454,7 +1454,7 @@ fn dropdown_root(ctx: &Ctx, st: &DatePickerState, pane: usize, kind: u8, label: 
     } else {
         let ctx2 = ctx.clone();
         let ctx3 = ctx.clone();
-        root = press_surface(root, k.interact, true)
+        root = press_surface(root, k.interact, false)
             .focusable(true)
             .focus_ring(2.0, 0.0, k.brand)
             .press_on_return()
@@ -1495,7 +1495,7 @@ fn nav_button(ctx: &Ctx, view: CalendarMonth, next: bool, k: &Theme) -> El {
     ));
     if enabled {
         let ctx2 = ctx.clone();
-        b = press_surface(focus_ring(b, k), k.interact, true)
+        b = press_surface(focus_ring(b, k), k.interact, false)
             .focusable(true)
             .press_on_return()
             .cursor(Cursor::Pointer)
@@ -1562,9 +1562,15 @@ fn day_cell(
     } else {
         Some(k.tint)
     };
+    let press_day_fill = if filled {
+        pressed_tone(k.contrast)
+    } else if middle {
+        pressed_tone(k.interact)
+    } else {
+        k.interact
+    };
     let hover_fill = hover.map(|color| {
-        let wash = hover_wash(btn_corners, color, fade);
-        if selected { wash } else { wash.group_press().press_fill(k.interact).press_motion(PRESS_DOWN, PRESS_UP) }
+        hover_wash(btn_corners, color, fade).group_press().press_fill(press_day_fill).press_motion(PRESS_DOWN, PRESS_UP)
     });
     let fill = el()
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
@@ -1572,8 +1578,12 @@ fn day_cell(
         .fill(k.contrast)
         .animated_changes()
         .opacity(if filled { 1.0 } else { 0.0 })
-        .opacity_motion(fade)
-        .inert();
+        .opacity_motion(fade);
+    let fill = if off {
+        fill.inert()
+    } else {
+        fill.group_press().press_fill(pressed_tone(k.contrast)).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+    };
     let fill = recolor(fill, Property::Fill, k.contrast, fade);
     let mut button = still(row())
         .size(CELL, CELL)
@@ -1612,11 +1622,9 @@ fn day_cell(
             .cursor(Cursor::Pointer)
             .press_group()
             .press_motion(PRESS_DOWN, PRESS_UP);
-        button = if selected {
-            button.press_brightness(if k.dark { 0.86 } else { 0.90 })
-        } else {
-            button.press_fill(k.interact)
-        };
+        if !filled {
+            button = button.press_fill(press_day_fill);
+        }
         button = button
             .on_press(TxHandler::from_erased(move |mut s, _| {
                 press.select(s.reborrow(), date);

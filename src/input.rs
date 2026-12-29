@@ -272,14 +272,14 @@ pub(crate) fn intrinsic(size: Size) -> f32 {
 
 /// Runs `press` from any element, with Kumo's focus ring: for a custom control beside the library's.
 pub fn pressable<M>(e: El, label: impl Into<String>, press: impl IntoPressHandler<M>, k: &Theme) -> El {
+    let wash = if k.dark { Color::WHITE.alpha(0.08) } else { Color::BLACK.alpha(0.08) };
     focus_ring(still(e), k)
         .role("button")
         .label(label)
         .focusable(true)
         .press_on_return()
         .cursor(Cursor::Pointer)
-        .press_brightness(if k.dark { 0.90 } else { 0.92 })
-        .press_scale(0.98)
+        .press(wash)
         .press_motion(PRESS_DOWN, PRESS_UP)
         .on_press(press.into_tx_handler())
 }

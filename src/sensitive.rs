@@ -390,7 +390,7 @@ impl<'a> SensitiveInput<'a> {
                     lens(s.reborrow()).copy_shown(id.clone(), value.clone(), COPIED_SECS, None, then.clone(), tx);
                 }))
                 .child(say(if done { "Copied" } else { "Copy" }, XS, k.text_on_brand));
-            container = container.child(press_emphasis(copy, k, false));
+            container = container.child(press_emphasis(copy, k.brand, false));
         }
 
         match self.label {

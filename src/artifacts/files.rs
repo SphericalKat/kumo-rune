@@ -38,8 +38,8 @@ use super::util::{
     join_path, linked, parent_path, resolve_location, split_lines,
 };
 use crate::base::{
-    EASE, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, press_emphasis, press_fill_feel, ringed,
-    say, say_pretty, still, toward,
+    EASE, SHADOW_SM, SHADOW_XS, Size, fade, focus_ring, glyph, oklab_gradient, press_emphasis_wash, press_fill_feel,
+    ringed, say, say_pretty, still, toward,
 };
 use crate::popup::Tips;
 use crate::type_::{BASE, LG, SM, XS, weight};
@@ -1682,13 +1682,16 @@ fn primary_trailing_button(label: String, icon: &'static Icon, height: f32, pres
         .px(8.0)
         .radius(6.0)
         .unselectable()
-        .cursor(Cursor::Pointer)
+        .cursor(Cursor::Pointer);
+    let e = oklab_gradient(body.fill(tone), start, tone);
+    let e = ringed(e, 1.0, toward(tone, 0.0, 0.1), SHADOW_XS)
+        .box_shadow(lit)
+        .hover_group_pointer()
+        .press_group()
+        .child(hovered.group_opacity(0.0, 1.0).inert())
+        .child(press_emphasis_wash(tone, [6.0; 4]))
         .child(say(label.clone(), weight(XS, 500.0), k.text_on_brand))
         .child(glyph(icon, 12.0, k.text_on_brand));
-    let e = oklab_gradient(body.fill(tone), start, tone);
-    let e = ringed(e, 1.0, toward(tone, 0.0, 0.1), SHADOW_XS);
-    let e =
-        press_emphasis(e.box_shadow(lit).hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert()), k, true);
     headless::Button::new(focus_ring(still(e), k)).label(label).on_press(press).build()
 }
 

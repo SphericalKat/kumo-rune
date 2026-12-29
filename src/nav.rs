@@ -9,7 +9,8 @@ use rune_headless::{self as headless, Lens};
 
 use crate::base::{
     EASE, EASE_OUT, FAST, On, PRESS_DOWN, PRESS_UP, SHADOW_SM, Size, fade, glyph, hover_ink, keyboard_rings, landed,
-    oklab_stops, on, press_fill_feel, press_ink_feel, recolor, ringed, say, selection_color, smooth_scroll_axis, still,
+    oklab_stops, on, press_fill_feel, press_ink_feel, pressed_tone, recolor, ringed, say, selection_color,
+    smooth_scroll_axis, still,
 };
 use crate::display::browser_focus;
 use crate::input::bare;
@@ -196,8 +197,7 @@ impl<'a> Tabs<'a> {
                 e = e.hover_fill(if tab.disabled { Color::TRANSPARENT } else { k.tint });
             }
             if !tab.disabled {
-                let press = if !self.underline && i == selected { k.tint } else { k.interact };
-                e = press_fill_feel(e, press);
+                e = if self.underline { press_fill_feel(e, k.interact) } else { press_ink_feel(e, k) };
             }
             let ring = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).inert();
             let ring = ring.focus_ring(2.0, if self.underline { 0.0 } else { -2.0 }, k.brand);
@@ -440,7 +440,11 @@ fn scroll_button(
         k.text_subtle,
         k.text_default,
         color_motion,
-    );
+    )
+    .group_press()
+    .press_scale(0.92)
+    .press_color(pressed_tone(k.text_default))
+    .press_motion(PRESS_DOWN, PRESS_UP);
     let inner = row()
         .size(span, span)
         .radius(inner_radius)
@@ -448,10 +452,6 @@ fn scroll_button(
         .justify_center()
         .hover_group_pointer()
         .hover_motion(color_motion, color_motion)
-        .group_press()
-        .press_scale(0.92)
-        .press_brightness(if k.dark { 0.84 } else { 0.80 })
-        .press_motion(PRESS_DOWN, PRESS_UP)
         .focus_ring_for(ckey, 2.0, 0.0, k.brand)
         .child(icon);
     let inner = if left { inner.ml(4.0) } else { inner.mr(4.0) };

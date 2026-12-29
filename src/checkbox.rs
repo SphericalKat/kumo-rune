@@ -5,7 +5,7 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{On, glyph, keeps_focus, on, press_fill_feel, say, say_pretty, still};
-use crate::choice::{Focus, Hover, control_box, divided, press_control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::field::Label;
 use crate::icons;
 use crate::type_::{BASE, SM, weight};
@@ -189,9 +189,7 @@ fn checkbox_control(
         .then(|| glyph(if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD }, 12.0, k.text_inverse).key("mark"))
         .into_iter()
         .collect();
-    press_control_box(control_box(16.0, 4.0, false, fill, ring, hover, focus, children), enabled, grouped, k)
-        .key("box")
-        .motion(Spring::NONE)
+    control_box(16.0, 4.0, false, fill, ring, hover, focus, children, enabled, grouped).key("box").motion(Spring::NONE)
 }
 
 struct CheckboxItem {

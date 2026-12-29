@@ -5,10 +5,10 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{
-    On, PRESS_DOWN, PRESS_UP, SHADOW_XS, keyboard_rings, on, press_fill_feel, pressable_text, ringed, say, say_pretty,
-    still,
+    On, PRESS_DOWN, PRESS_UP, SHADOW_XS, keyboard_rings, on, press_fill_feel, pressable_text, pressed_tone, ringed,
+    say, say_pretty, still,
 };
-use crate::choice::{Focus, Hover, control_box, divided, press_control_box};
+use crate::choice::{Focus, Hover, control_box, divided};
 use crate::type_::{BASE, SM, weight};
 
 /// How a [`RadioGroup`] draws its options.
@@ -295,7 +295,7 @@ fn radio_control(checked: bool, invalid: bool, hover: Hover, focus: Focus, enabl
     let fill = if checked { k.contrast } else { k.base };
     let ring = if invalid { k.danger } else { k.line };
     let dot = el().size(8.0, 8.0).radius(4.0).fill(k.base);
-    press_control_box(control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot]), enabled, true, k)
+    control_box(16.0, 8.0, false, fill, ring, hover, focus, vec![dot], enabled, true)
 }
 
 fn option_label(option: &RadioOption, card: bool, k: &Theme) -> El {
@@ -395,8 +395,8 @@ fn segment(option: &RadioOption, checked: bool, index: usize, count: usize, grou
     let back = if blocked {
         back.inert()
     } else {
-        let back = back.group_press().press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden();
-        if checked { back.press_brightness(if k.dark { 0.84 } else { 0.88 }) } else { back.press_fill(k.interact) }
+        let press = if checked { pressed_tone(k.contrast) } else { k.interact };
+        back.group_press().press_fill(press).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
     };
     let corners = [
         if first { 8.0 } else { 0.0 },

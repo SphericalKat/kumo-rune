@@ -343,6 +343,8 @@ pub struct Watch {
     key_until: f64,
     /// When the pointer last went down.
     pub pressed_at: Option<f64>,
+    /// When the pointer or activation key last released.
+    pub released_at: Option<f64>,
     /// The pointer while it is down and shortly after.
     pub held: Option<((f32, f32), f64)>,
     /// When a press last put the focus on another control. Base UI then closes a popup at once, `data-instant="focus"`.
@@ -525,6 +527,7 @@ impl Watch {
             return;
         }
         let tip_at_once = tip && self.tip_at_once(frame, part);
+        let press_active = self.press_window(frame.time);
         let track = self.tracks.entry((part.path.clone(), n)).or_insert_with(|| {
             let rest = Css::rest(if first || !m.enters { goal } else { goal_of(frame, i, false) });
             Track {
@@ -563,8 +566,9 @@ impl Watch {
             What::Height => (own[3], 0.6),
             What::HalfTurn => (part.rect[2] / part.goal[2].max(0.1), 0.05),
             What::Fill => {
-                // The theme is changing the colours at both ends.
-                if self.recoloured.is_some_and(|then| frame.time < then + 0.5) {
+                // The theme or an active press is shifting the fill away from the unpressed toggle endpoints.
+                let press_held = self.held.is_some_and(|(_, at)| frame.time - at <= 3.0 * FRAME);
+                if self.recoloured.is_some_and(|then| frame.time < then + 0.5) || press_held || press_active {
                     return;
                 }
                 let end = usize::from(track.now.to > 0.5);
@@ -690,6 +694,7 @@ impl Watch {
             self.runs.remove(&(part.path.clone(), n));
         }
         // A part that was there but not followed, as while its list scrolls, may be in the middle of a motion.
+        let pressing = self.press_window(frame.time);
         let key = (part.path.clone(), n);
         let shown_before = !self.runs.contains_key(&key)
             && !self.unshown.contains_key(&part.path)
@@ -758,17 +763,26 @@ impl Watch {
             return;
         }
         // The longest share of the way that Kumo makes in this time.
+        let in_press = |t: f64| {
+            self.pressed_at.is_some_and(|at| (t - at).abs() <= 0.06 + 3.0 * FRAME)
+                || self.released_at.is_some_and(|at| (t - at).abs() <= 0.14 + 3.0 * FRAME)
+        };
+        let press_fill = m.what == What::Fill && (pressing || in_press(run.begin));
+        let min_ms = if press_fill { m.ms.min(m.out).min(60.0) } else { m.ms.min(m.out) };
+        let max_ms = if press_fill { m.ms.max(m.out).max(140.0) } else { m.ms.max(m.out) };
+        let curve = if press_fill { Ease(0.0, 0.0, 0.2, 1.0) } else { m.ease };
         let most = |seconds: f64| {
-            let share = seconds * 1000.0 / m.ms.min(m.out);
+            let share = seconds * 1000.0 / min_ms;
             (0..64)
                 .map(|t| f64::from(t) / 64.0)
-                .fold(0.0, |most: f32, t| most.max(m.ease.at((t + share).min(1.0) as f32) - m.ease.at(t as f32)))
+                .fold(0.0, |most: f32, t| most.max(curve.at((t + share).min(1.0) as f32) - curve.at(t as f32)))
         };
         let judged = ended && run.whole && !free && total > slack * 4.0;
-        let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + 0.15);
+        let jump_slack = if press_fill { 0.25 } else { 0.15 };
+        let far = |(step, time): &&(f32, f64)| judged && *step > total * (most(*time) + jump_slack);
         let jump = run.steps.iter().find(far).copied();
         let named = format!("{:?} of {}", m.what, part.path);
-        if moves && took > m.ms.max(m.out) + 2.5 * FRAME * 1000.0 {
+        if moves && took > max_ms + 2.5 * FRAME * 1000.0 {
             self.fail(
                 "a-motion-ends-on-time",
                 format!("{named} still changes after {took:.0} ms, Kumo takes {:.0}", m.ms),
@@ -784,6 +798,12 @@ impl Watch {
                 format!("{named} makes {share:.0}% of its way in one frame. In Kumo it is {most:.0}% at most. All steps: {way}"),
             );
         }
+    }
+
+    /// Whether an approved 60 ms press-down or 140 ms press-up visual ramp may be in flight.
+    fn press_window(&self, time: f64) -> bool {
+        self.pressed_at.is_some_and(|at| time - at <= 0.06 + 3.0 * FRAME)
+            || self.released_at.is_some_and(|at| time - at <= 0.14 + 3.0 * FRAME)
     }
 
     /// Holds everything that Kumo does not animate to its place.
@@ -804,10 +824,13 @@ impl Watch {
         // How far the part is from where layout wants it. A fixed shift is a style, a changing one is a motion.
         let away: [f32; 4] = std::array::from_fn(|n| own[n] - goal[n]);
         let has = |what: &[What]| what.iter().any(|w| listed.contains(w));
+        let pressing = self.press_window(frame.time);
+        let scale = frame.scale(i);
         // A turned or growing part moves around its origin.
-        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]) || frame.is_turning(i);
+        let press_scaled = pressing && ((scale - 1.0).abs() > 0.001 && (0.90..=1.20).contains(&scale));
+        let turned = has(&[What::HalfTurn, What::Turn, What::Scale]) || frame.is_turning(i) || press_scaled;
         let still = self.stills.entry(part.path.clone()).or_default();
-        let look = (away, frame.opacity(i).unwrap_or(1.0), frame.scale(i), part.fill, part.ink, part.border);
+        let look = (away, frame.opacity(i).unwrap_or(1.0), scale, part.fill, part.ink, part.border);
         let old = still.look.replace(look).unwrap_or(look);
         let far = |a: &[f32], b: &[f32], by: f32| a.iter().zip(b).any(|(a, b)| (a - b).abs() > by);
         let changed = [
@@ -815,9 +838,9 @@ impl Watch {
                 && ([What::X, What::Y, What::Width, What::Height].iter().enumerate())
                     .any(|(n, w)| !has(&[*w]) && (old.0[n] - away[n]).abs() > 0.2),
             !has(&[What::Opacity]) && (old.1 - look.1).abs() > 0.004,
-            !has(&[What::Scale]) && (old.2 - look.2).abs() > 0.001,
-            !has(&[What::Fill]) && far(&old.3, &look.3, 0.004),
-            !has(&[What::TextColor]) && far(&old.4, &look.4, 0.004),
+            !has(&[What::Scale]) && !(pressing && (0.90..=1.20).contains(&look.2)) && (old.2 - look.2).abs() > 0.001,
+            !has(&[What::Fill]) && !pressing && far(&old.3, &look.3, 0.004),
+            !has(&[What::TextColor]) && !pressing && far(&old.4, &look.4, 0.004),
             !has(&[What::Border]) && far(&old.5, &look.5, 0.004),
         ];
         // A popup goes where its anchor goes, and that may sit in a dialog that still grows. At rest the place is

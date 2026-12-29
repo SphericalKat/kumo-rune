@@ -7,7 +7,7 @@ use rune_headless as headless;
 
 use crate::base::{
     EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient,
-    press_emphasis, press_surface, ringed, say, still, toward, wired,
+    press_emphasis_wash, press_surface, ringed, say, still, toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -454,7 +454,8 @@ impl Button {
                 // Kumo's `group-hover` on an emphasis button also lights it while disabled; Rune gives a
                 // disabled element no hover, so an unavailable button takes the group on an outer box.
                 let base = if off { base } else { base.hover_group_pointer() };
-                base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                let base = base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert());
+                if !off && !self.no_press { base.press_group().child(press_emphasis_wash(tone, corners)) } else { base }
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -484,13 +485,13 @@ impl Button {
         };
         if !off && !self.no_press {
             e = match self.variant {
-                ButtonVariant::Primary | ButtonVariant::Destructive => press_emphasis(e, k, false),
+                ButtonVariant::Primary | ButtonVariant::Destructive => e,
                 ButtonVariant::Secondary | ButtonVariant::Ghost => press_surface(e, k.interact, false),
                 ButtonVariant::SecondaryDestructive => {
                     press_surface(e, fade(k.danger, if k.dark { 0.18 } else { 0.12 }), false)
                 }
                 ButtonVariant::Outline => {
-                    press_surface(e, self.accent.map_or(k.tint, |(accent, _)| fade(accent, 0.18)), false)
+                    press_surface(e, self.accent.map_or(k.interact, |(accent, _)| fade(accent, 0.18)), false)
                 }
             };
         }
@@ -664,7 +665,13 @@ impl Button {
             }
             // The colour of the outline button's text follows this motion; its ring changes at once.
             let motion = if outline { colors } else { Anim::INSTANT };
-            e = frame.hover_group_pointer().hover_motion(motion, motion).child(e.w_full().h_full());
+            let mut frame = frame.hover_group_pointer().hover_motion(motion, motion);
+            let mut inner = e.w_full().h_full();
+            if !off && !self.no_press {
+                frame = frame.press_group();
+                inner = inner.group_press();
+            }
+            e = frame.child(inner);
         }
         e = wired(e, self.wire);
         match (tip, self.title.filter(|_| has_title)) {
@@ -831,6 +838,14 @@ mod tests {
         e.handlers.get().is_some_and(|h| h.has_press_scale())
     }
 
+    fn tracks_press_tree(e: &El) -> bool {
+        e.vis.tracks_press() || e.children.iter().any(tracks_press_tree)
+    }
+
+    fn has_scale_tree(e: &El) -> bool {
+        has_scale(e) || e.children.iter().any(has_scale_tree)
+    }
+
     #[test]
     fn enabled_standalone_buttons_track_press_without_scale() {
         let variants = [
@@ -843,14 +858,19 @@ mod tests {
         ];
         for k in [Theme::light(), Theme::dark()] {
             for variant in variants {
-                let e = Button::new("Action").variant(variant).build(k);
-                assert!(e.vis.tracks_press(), "{variant:?} (dark={}) should track press", k.dark);
-                assert!(!has_scale(&e), "{variant:?} (dark={}) should not have press_scale", k.dark);
-                assert!(
-                    matches!(e.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
-                    "{variant:?} (dark={}) should have no non-1.0 press_scale",
-                    k.dark
-                );
+                for e in [
+                    Button::new("Action").variant(variant).build(k),
+                    Button::new("Action").variant(variant).on_press(|_: &mut ()| {}).build(k),
+                    Button::new("Action").variant(variant).href("https://example.com").build(k),
+                ] {
+                    assert!(tracks_press_tree(&e), "{variant:?} (dark={}) should track press", k.dark);
+                    assert!(!has_scale_tree(&e), "{variant:?} (dark={}) should not have press_scale", k.dark);
+                    assert!(
+                        matches!(e.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
+                        "{variant:?} (dark={}) should have no non-1.0 press_scale",
+                        k.dark
+                    );
+                }
             }
         }
     }
@@ -865,8 +885,8 @@ mod tests {
             .build(k);
         assert_eq!(group.children.len(), 3);
         for (i, child) in group.children.iter().enumerate() {
-            assert!(child.vis.tracks_press(), "joined button {i} should track press");
-            assert!(!has_scale(child), "joined button {i} should not have press_scale");
+            assert!(tracks_press_tree(child), "joined button {i} should track press");
+            assert!(!has_scale_tree(child), "joined button {i} should not have press_scale");
             assert!(
                 matches!(child.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
                 "joined button {i} should have no non-1.0 press_scale"

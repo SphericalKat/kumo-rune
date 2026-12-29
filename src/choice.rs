@@ -1,18 +1,6 @@
 use rune::{Color, El, el, row};
 
-use crate::Theme;
-use crate::base::{PRESS_DOWN, PRESS_UP, keyboard_rings};
-
-/// Applies press feedback (scale and brightness) to a choice control box when enabled.
-/// Set `grouped` when the press is captured by an ancestor with `.press_group()`.
-pub(crate) fn press_control_box(e: El, enabled: bool, grouped: bool, k: &Theme) -> El {
-    if enabled {
-        let e = if grouped { e.group_press() } else { e };
-        e.press_scale(0.92).press_brightness(if k.dark { 0.88 } else { 0.90 }).press_motion(PRESS_DOWN, PRESS_UP)
-    } else {
-        e
-    }
-}
+use crate::base::{PRESS_DOWN, PRESS_UP, keyboard_rings, pressed_tone};
 
 /// Ring colours while the pointer is over a choice control.
 pub(crate) struct Hover {
@@ -37,6 +25,9 @@ impl Focus {
 }
 
 /// A filled choice control with a 1-point ring outside it and pointer and keyboard focus rings.
+///
+/// When `press_enabled` is true, scaling and fill feedback apply to an inner face wrapper so focus
+/// ring siblings stay at 1.0x and un-dimmed. Set `grouped` when an ancestor owns `.press_group()`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn control_box(
     size: f32,
@@ -47,14 +38,18 @@ pub(crate) fn control_box(
     hover: Hover,
     focus: Focus,
     children: Vec<El>,
+    press_enabled: bool,
+    grouped: bool,
 ) -> El {
     let mut e = row().size(size, size).center().radius(radius);
     if continuous {
         e = e.continuous_corners();
     }
-    e = e.fill(fill);
     if hover.direct.is_some() {
         e = e.hover_group_pointer();
+    }
+    if press_enabled && !grouped {
+        e = e.press_group();
     }
     let mut back = el().pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0)).radius(radius + 1.0).fill(ring);
     if continuous {
@@ -68,7 +63,6 @@ pub(crate) fn control_box(
     } else {
         back = back.inert();
     }
-    e = e.child(back);
     for (ring, always) in [(focus.pointer, true), (focus.keyboard, false)] {
         let Some((width, color)) = ring else { continue };
         let mut f = el().pin(Some(0.5), Some(0.5), Some(0.5), Some(0.5)).radius(radius - 0.5).inert();
@@ -78,12 +72,24 @@ pub(crate) fn control_box(
         f = f.focus_ring(width + 0.5, 0.0, color);
         e = if always { e.child(f.focus_ring_always()) } else { e.children(keyboard_rings(f)) };
     }
-    let mut face = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(fill).inert();
+    let mut face = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(fill);
     if continuous {
         face = face.continuous_corners();
     }
-    e = e.child(face);
-    e.children(children)
+    if press_enabled {
+        face = face.group_press().press_fill(pressed_tone(fill)).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden();
+    } else {
+        face = face.inert();
+    }
+    let mut visual = row().size(size, size).center().radius(radius);
+    if continuous {
+        visual = visual.continuous_corners();
+    }
+    if press_enabled {
+        visual = visual.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP);
+    }
+    visual = visual.child(back).child(face).children(children);
+    e.child(visual)
 }
 
 /// Lines to the right of and below a joined card. The card's fill stops at them, as with `bg-clip-padding`.

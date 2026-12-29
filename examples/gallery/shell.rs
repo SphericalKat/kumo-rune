@@ -28,6 +28,9 @@ const EASE: Easing = Easing::cubic(0.4, 0.0, 0.2, 1.0);
 const EASE_OUT: Easing = Easing::cubic(0.0, 0.0, 0.2, 1.0);
 /// CSS `transition-colors` in Kumo.
 pub const COLORS: Anim = Curve::tween_proportional(0.1, EASE);
+/// Shared press-down / press-up curves for gallery chrome controls.
+pub const PRESS_DOWN: Anim = Curve::tween_proportional(0.06, EASE_OUT);
+pub const PRESS_UP: Anim = Curve::tween_proportional(0.14, EASE_OUT);
 const SLIDE: f32 = 0.3;
 /// A link's height and margin. A browser cuts both to 64ths of a pixel.
 const LINK: f32 = 34.5625;
@@ -146,8 +149,8 @@ fn repository(k: &Theme) -> El {
         .items_center()
         .cursor(Cursor::Pointer)
         .hover_group_pointer()
-        .press_brightness(if k.dark { 0.80 } else { 0.72 })
-        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
+        .press_color(k.text_subtle)
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .href(env!("CARGO_PKG_REPOSITORY"))
         .child(say("kumo-rune", type_::MONO, k.text_subtle).group_color(k.text_default).group_motion(COLORS, COLORS))
         .child(
@@ -265,7 +268,7 @@ fn nav_link(
         .hover_group_pointer()
         .hover_motion(COLORS, COLORS)
         .press_fill(k.interact)
-        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .cursor(Cursor::Pointer)
         .role("link")
         .focusable(true)
@@ -297,7 +300,7 @@ fn group_button(index: usize, label: &'static str, open: bool, k: &Theme) -> El 
         .hover_fill(k.tint)
         .hover_motion(COLORS, COLORS)
         .press_fill(k.interact)
-        .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .cursor(Cursor::Pointer)
         .role("button")
         .expanded(open)
@@ -665,8 +668,8 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .press_on_return()
                 .focus_ring(2.0, 0.0, browser_focus(k))
                 .focus_ring_radius(3.5)
-                .press_brightness(if k.dark { 0.80 } else { 0.72 })
-                .press_motion(Curve::tween_proportional(0.06, EASE_OUT), Curve::tween_proportional(0.14, EASE_OUT))
+                .press_color(k.text_default)
+                .press_motion(PRESS_DOWN, PRESS_UP)
                 .on_press(move |s: &mut State| crate::goto(s, Some(slug.clone())))
                 .child(
                     site_spacing(Text::new(name).bold().secondary().build(k)).a11y_hidden().group_color(k.text_default),

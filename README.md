@@ -341,6 +341,11 @@ Our working comparison table has the full list and measurements.
 `Code` uses Rune's `rune-highlights` crate instead of Shiki, so token boundaries and some colours differ from Kumo.
 On held-out sample files, about 12.1 to 14.1 % of characters differ in light colour and 9.0 to 11.6 % in dark colour.
 
+### Press feedback
+
+Interactive controls animate pressed feedback with a 60 ms ease-out press-down and 140 ms ease-out release curve (polarity-aware fills, ink shifts, and 0.92x press scale on bare icon buttons, choice boxes, and switch thumbs; zero scale on bordered or joined buttons).
+Real Kumo v2.22.0 only defines pressed styling on `LayerDialog`'s scrollbar thumb (`active:opacity-30`).
+
 ### Caused by Rune
 
 Rune's rendering and input layer cause a few small differences:

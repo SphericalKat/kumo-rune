@@ -476,7 +476,7 @@ impl<'a> SidebarTrigger<'a> {
                 .on_press(ctx.toggle_handler())
                 .child(icon),
             k.interact,
-            true,
+            false,
         )
     }
 }

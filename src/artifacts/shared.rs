@@ -261,20 +261,17 @@ pub fn interactive_row_classes(e: El, k: &Theme) -> El {
 
 /// Applies the phone-sheet row layout: 48-point minimum height, 12-point gap and hover tint.
 pub fn sheet_row_classes(e: El, k: &Theme) -> El {
-    press_fill_feel(
-        still(e)
-            .mx(-16.0)
-            .min_h(48.0)
-            .min_w(0.0)
-            .cursor(Cursor::Pointer)
-            .items_center()
-            .gap(12.0)
-            .px(16.0)
-            .py(6.0)
-            .hover_fill(k.tint)
-            .focus_ring(2.0, -2.0, k.brand),
-        k.interact,
-    )
+    still(e)
+        .mx(-16.0)
+        .min_h(48.0)
+        .min_w(0.0)
+        .cursor(Cursor::Pointer)
+        .items_center()
+        .gap(12.0)
+        .px(16.0)
+        .py(6.0)
+        .hover_fill(k.tint)
+        .focus_ring(2.0, -2.0, k.brand)
 }
 
 /// Sets the minimum height of a phone-sheet body: 85% of the viewport less 8.5rem for the sheet header.
@@ -1575,7 +1572,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .no_focus_ring()
             .child(icon);
         if !disabled && !open {
-            trigger_body = press_surface(trigger_body.radius(6.0), k.interact, true);
+            trigger_body = press_surface(trigger_body.radius(6.0), k.interact, false);
         }
         let mut trigger =
             headless::Button::new(trigger_body).label(self.label.clone()).expanded(open).disabled(disabled);
@@ -1642,7 +1639,7 @@ impl<'a> ArtifactsSearchMorph<'a> {
             .hover_group_pointer()
             .child(glyph(&icons::X, 12.0, k.text_subtle).group_color(k.text_default));
         if open && !disabled {
-            cancel_body = press_surface(cancel_body, k.interact, true);
+            cancel_body = press_surface(cancel_body, k.interact, false);
         }
         let mut cancel = headless::Button::new(focus_ring(cancel_body, k))
             .label(self.cancel_label.clone())

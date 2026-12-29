@@ -3,7 +3,7 @@ use std::f32::consts::FRAC_PI_2;
 use rune::{Color, Cursor, DragHandler, El, GridTrack, IntoPressHandler, Phase, TxHandler, el, row};
 use rune_headless as headless;
 
-use crate::base::{On, PRESS_DOWN, PRESS_UP, focus_ring, glyph, on, press_fill_feel, ringed, say};
+use crate::base::{On, PRESS_DOWN, PRESS_UP, focus_ring, glyph, on, press_fill_feel, pressed_tone, ringed, say};
 use crate::type_::{BASE, weight};
 use crate::{Theme, icons};
 
@@ -212,20 +212,21 @@ fn check_target(control: El, disabled: bool) -> El {
 
 fn check_control(checked: bool, mixed: bool, disabled: bool, k: &Theme) -> El {
     let lit = checked || mixed;
-    let control = row().size(16.0, 16.0).center().radius(4.0).fill(if lit { k.contrast } else { k.base });
+    let fill = if lit { k.contrast } else { k.base };
     let icon = if mixed { &icons::MINUS_BOLD } else { &icons::CHECK_BOLD };
-    let control = ringed(control, 1.0, if lit { k.contrast } else { k.hairline }, &[])
-        .focus_ring(2.0, 0.0, if lit { k.contrast } else { k.brand })
-        .children(lit.then(|| glyph(icon, 12.0, k.text_inverse)));
-    if disabled {
-        control.layer_opacity(0.5)
-    } else {
-        control
-            .group_press()
-            .press_scale(0.92)
-            .press_brightness(if k.dark { 0.88 } else { 0.90 })
-            .press_motion(PRESS_DOWN, PRESS_UP)
+    let mut face =
+        row().size(16.0, 16.0).center().radius(4.0).fill(fill).children(lit.then(|| glyph(icon, 12.0, k.text_inverse)));
+    face = ringed(face, 1.0, if lit { k.contrast } else { k.hairline }, &[]);
+    if !disabled {
+        face = face.group_press().press_scale(0.92).press_fill(pressed_tone(fill)).press_motion(PRESS_DOWN, PRESS_UP);
     }
+    let outer = row()
+        .size(16.0, 16.0)
+        .center()
+        .radius(4.0)
+        .focus_ring(2.0, 0.0, if lit { k.contrast } else { k.brand })
+        .child(face);
+    if disabled { outer.layer_opacity(0.5) } else { outer }
 }
 
 /// A handle that resizes a column while dragged.
@@ -474,26 +475,28 @@ impl Table {
             } else {
                 k.base
             };
+            if let Some(press) = &press {
+                let row_hit = focus_ring(press_fill_feel(el().fill(bg), k.interact), k)
+                    .cursor(Cursor::Pointer)
+                    .focusable(true)
+                    .press_on_return()
+                    .on_press(TxHandler(press.0.clone()))
+                    .grid_place(0, columns.len(), r, 1);
+                grid = grid.child(row_hit);
+            }
+            let cell_bg = if press.is_some() { Color::TRANSPARENT } else { bg };
             let mut cells = cells.into_iter();
             for (c, column) in columns.iter().enumerate() {
                 let Some(content) = cells.next() else { break };
                 let cell = match &column.head {
-                    Head::Check(_) => el().role("cell").fill(bg).items_center().child(content.w_full()),
+                    Head::Check(_) => el().role("cell").fill(cell_bg).items_center().child(content.w_full()),
                     Head::Text(_) | Head::Own(_) => {
-                        let mut cell = row().items_center().padding(12.0).fill(bg).role("cell").child(content);
+                        let mut cell = row().items_center().padding(12.0).fill(cell_bg).role("cell").child(content);
                         cell = match column.align {
                             Edge::Start => cell,
                             Edge::Center => cell.justify_center(),
                             Edge::End => cell.justify_end(),
                         };
-                        if let Some(press) = &press {
-                            cell = press_fill_feel(cell, k.interact)
-                                .cursor(Cursor::Pointer)
-                                .on_press(TxHandler(press.0.clone()));
-                            if c == 0 {
-                                cell = focus_ring(cell, k).focusable(true).press_on_return();
-                            }
-                        }
                         cell
                     }
                 };

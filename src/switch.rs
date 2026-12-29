@@ -4,8 +4,8 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{
-    EASE_OUT, On, POPUP, PRESS_DOWN, PRESS_UP, Size, keeps_focus, keyboard_rings, on, pressable_text, recolor, say,
-    say_pretty, still,
+    EASE_OUT, On, POPUP, PRESS_DOWN, PRESS_UP, Size, keeps_focus, keyboard_rings, on, pressable_text, pressed_tone,
+    recolor, say, say_pretty, still,
 };
 use crate::button::instead_of;
 use crate::field::Label;
@@ -380,12 +380,16 @@ fn switch_control(
         recolor(e, Property::Shadow, shadow.color, slide)
     };
     // Rune moves the colour of an element's first shadow only, so each shadow has its own element.
-    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert(), edge);
+    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), edge);
     let face_color = if on { thumb_on } else { thumb_off };
     let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
+    let face = if pressable {
+        face.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+    } else {
+        face.inert()
+    };
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
-    let knob = if pressable { knob.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP) } else { knob };
     let track = if on { track_on } else { track_off };
     // Under an opaque track the ring is a full shape, so that no page shows between the two at the corners.
     let solid = !neutral;
@@ -401,11 +405,7 @@ fn switch_control(
         el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track);
     let face_track = recolor(face_track, Property::Fill, track, slide);
     let face_track = if pressable {
-        face_track
-            .group_press()
-            .press_brightness(if k.dark { 0.88 } else { 0.92 })
-            .press_motion(PRESS_DOWN, PRESS_UP)
-            .a11y_hidden()
+        face_track.group_press().press_fill(pressed_tone(track)).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
     } else {
         face_track.inert()
     };

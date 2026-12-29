@@ -454,5 +454,5 @@ fn name_button(ui: &Ui, key: String, name: &str, k: &Theme) -> El {
         .on_press(TxHandler::from_erased(move |s, tx| lens(s).copy_for(&id, &text, 1.5, tx)))
         .child(pressable_text(say(name, weight(MONO, 600.0), k.text_default).a11y_hidden(), k))
         .child(icon);
-    press_surface(e, k.interact, true)
+    press_surface(e, k.interact, false)
 }

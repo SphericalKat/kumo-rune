@@ -3,7 +3,7 @@ use rune::{Color, Cursor, Curve, El, IntoPressHandler, TextStyle, el, row};
 
 use crate::Theme;
 use crate::base::{
-    EASE, FAST, Wire, fade, glyph, hover_ink, one_pixel, press_ink_feel, recolor, say, whole_pixels, wired,
+    EASE, FAST, Wire, fade, glyph, hover_ink, one_pixel, press_ink_color, recolor, say, whole_pixels, wired,
 };
 use crate::icons;
 use crate::type_::BASE;
@@ -187,6 +187,6 @@ impl Link {
                 recolor(g, Property::TextColor, ink, motion)
             });
         }
-        wired(fading_outline(press_ink_feel(e, k), radius, ink, k), self.wire)
+        wired(fading_outline(press_ink_color(e, ink), radius, ink, k), self.wire)
     }
 }

@@ -3,10 +3,10 @@
 use std::cmp::Ordering;
 
 use kumo_rune::{Badge, BadgeVariant, CommandPalette, HighlightRange, HighlightedText, Theme, icons, type_};
-use rune::{Color, Cursor, Curve, Easing, El, Icon, TextStyle, Tx, col, el, icon, row};
+use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, el, icon, row};
 
 use crate::State;
-use crate::shell::{COLORS, say};
+use crate::shell::{COLORS, PRESS_DOWN, PRESS_UP, say};
 
 const KEY: &str = "search";
 
@@ -119,10 +119,7 @@ pub fn button(k: &Theme) -> El {
         .fill(k.control)
         .hover_group_pointer()
         .press_fill(k.interact)
-        .press_motion(
-            Curve::tween_proportional(0.06, Easing::cubic(0.0, 0.0, 0.2, 1.0)),
-            Curve::tween_proportional(0.14, Easing::cubic(0.0, 0.0, 0.2, 1.0)),
-        )
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)

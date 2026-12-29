@@ -5,7 +5,8 @@ use rune::{
 
 use crate::Theme;
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, press_emphasis, press_surface, ringed, say, still, toward,
+    EASE, FAST, SHADOW_XS, Size, fade, glyph, oklab_gradient, press_emphasis_wash, press_surface, ringed, say, still,
+    toward,
 };
 use crate::popup::Tooltip;
 use crate::type_::{BASE, SM, XS, weight};
@@ -228,7 +229,8 @@ impl BannerAction {
                 let e = ringed(oklab_gradient(e.fill(bg), start, accent), 1.0, focus_ink, SHADOW_XS).box_shadow(lit);
                 let hovered = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners([radius; 4]);
                 let hovered = oklab_gradient(hovered.fill(accent), bg, accent);
-                e.hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert())
+                let e = e.hover_group_pointer().child(hovered.group_opacity(0.0, 1.0).inert());
+                if self.disabled { e } else { e.press_group().child(press_emphasis_wash(accent, [radius; 4])) }
             }
             BannerActionVariant::Secondary => ringed(e.fill(Color::TRANSPARENT), 1.0, ring, SHADOW_XS)
                 .hover_fill(hover_bg)
@@ -237,13 +239,13 @@ impl BannerAction {
         };
         if !self.disabled {
             e = match self.variant {
-                BannerActionVariant::Primary => press_emphasis(e, k, true),
+                BannerActionVariant::Primary => e,
                 BannerActionVariant::Secondary | BannerActionVariant::Ghost => {
                     let press_bg = match banner {
                         BannerVariant::Secondary => fade(k.contrast, 0.18),
                         _ => fade(accent, 0.22),
                     };
-                    press_surface(e, press_bg, true)
+                    press_surface(e, press_bg, false)
                 }
             };
         }

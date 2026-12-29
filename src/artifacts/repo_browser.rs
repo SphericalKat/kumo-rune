@@ -1395,7 +1395,16 @@ impl<'a, S: 'static> ArtifactsRefPicker<'a, S> {
         } else {
             let inner = ringed(
                 press_fill_feel(
-                    row().w_full().h(26.0).items_center().pl(8.0).pr(24.0).gap(6.0).radius(6.0).fill(k.control),
+                    row()
+                        .w_full()
+                        .h(26.0)
+                        .items_center()
+                        .pl(8.0)
+                        .pr(24.0)
+                        .gap(6.0)
+                        .radius(6.0)
+                        .fill(k.control)
+                        .hover_fill(k.tint),
                     k.interact,
                 ),
                 1.0,
@@ -2001,7 +2010,7 @@ impl<'a, S: 'static> ArtifactsBranchSheet<'a, S> {
             for group in &model.groups {
                 let mut sheet_rows: Vec<El> = Vec::new();
                 for item in &group.items {
-                    let mut visual = sheet_row_classes(row(), k).w_full();
+                    let mut visual = press_fill_feel(sheet_row_classes(row(), k).w_full(), k.interact);
                     if item.current {
                         visual = visual.fill(k.tint);
                     }
@@ -2213,7 +2222,7 @@ impl<'a, S: 'static> ArtifactsPathBar<'a, S> {
                             .hover_group_pointer()
                             .cursor(Cursor::Pointer),
                         k.interact,
-                        true,
+                        false,
                     ),
                     1.0,
                     k.line,

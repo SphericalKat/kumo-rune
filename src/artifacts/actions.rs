@@ -153,6 +153,9 @@ impl SheetAction {
             );
         }
         let mut body = sheet_row_classes(row(), k);
+        if !self.disabled {
+            body = press_fill_feel(body, k.interact);
+        }
         if let Some(width) = self.width {
             body = body.w(width);
         }
@@ -1334,7 +1337,7 @@ fn delete_dialog(
         .py(8.0)
         .child(say(name.to_owned(), MONO, k.text_default).wrap_anywhere().grow(1.0).shrink());
     if !pending {
-        copy_row = press_surface(copy_row, k.interact, true);
+        copy_row = press_surface(copy_row, k.interact, false);
     }
     if copied {
         copy_row = copy_row.child(glyph(&icons::CHECK_BOLD, 16.0, k.text_default).mt(2.0).shrink());
