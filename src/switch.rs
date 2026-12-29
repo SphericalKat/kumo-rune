@@ -4,7 +4,8 @@ use rune_headless as headless;
 
 use crate::Theme;
 use crate::base::{
-    EASE_OUT, On, POPUP, Size, keeps_focus, keyboard_rings, on, pressable_text, recolor, say, say_pretty, still,
+    EASE_OUT, On, POPUP, PRESS_DOWN, PRESS_UP, Size, keeps_focus, keyboard_rings, on, pressable_text, pressed_tone,
+    recolor, say, say_pretty, still,
 };
 use crate::button::instead_of;
 use crate::field::Label;
@@ -120,7 +121,8 @@ impl<'a> Switch<'a> {
     }
 
     pub fn build(self, k: &Theme) -> El {
-        let mut control = switch_control(self.on, self.size, self.neutral, self.disabled, false, k);
+        let pressable = !self.disabled && !self.read_only;
+        let mut control = switch_control(self.on, self.size, self.neutral, self.disabled, pressable, false, k);
         if self.disabled {
             control = control.layer_opacity(0.5);
         }
@@ -137,7 +139,11 @@ impl<'a> Switch<'a> {
         {
             switch = switch.on_toggle_handler(f(!self.on));
         }
-        let e = keeps_focus(switch.build().busy(self.busy), self.disabled);
+        let mut e = switch.build().busy(self.busy);
+        if pressable {
+            e = e.press_group();
+        }
+        let e = keeps_focus(e, self.disabled);
         if self.read_only { e.read_only(true) } else { e }
     }
 }
@@ -279,8 +285,15 @@ impl SwitchGroup {
             .into_iter()
             .map(|item| {
                 let blocked = item.disabled || self.disabled;
-                let control =
-                    switch_control(item.checked, item.size.unwrap_or(Size::Base), item.neutral, blocked, true, k);
+                let control = switch_control(
+                    item.checked,
+                    item.size.unwrap_or(Size::Base),
+                    item.neutral,
+                    blocked,
+                    !blocked,
+                    true,
+                    k,
+                );
                 let label =
                     pressable_text(say(item.label.clone(), weight(BASE, 500.0), k.text_default).a11y_hidden(), k);
                 let cursor = if item.disabled { Cursor::NotAllowed } else { Cursor::Pointer };
@@ -289,6 +302,9 @@ impl SwitchGroup {
                     0.0,
                     Color::TRANSPARENT,
                 );
+                if !blocked {
+                    visual = visual.press_group();
+                }
                 if item.disabled {
                     visual = visual.layer_opacity(0.5);
                 }
@@ -328,7 +344,15 @@ fn label_row(control: El, label: El, control_first: bool) -> El {
     }
 }
 
-fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group: bool, k: &Theme) -> El {
+fn switch_control(
+    on: bool,
+    size: Size,
+    neutral: bool,
+    disabled: bool,
+    pressable: bool,
+    in_group: bool,
+    k: &Theme,
+) -> El {
     let h = match size {
         Size::Xs | Size::Sm => 16.0,
         Size::Base => 18.0,
@@ -356,9 +380,14 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         recolor(e, Property::Shadow, shadow.color, slide)
     };
     // Rune moves the colour of an element's first shadow only, so each shadow has its own element.
-    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).inert(), edge);
+    let face = round(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)), edge);
     let face_color = if on { thumb_on } else { thumb_off };
     let face = recolor(face.fill(face_color), Property::Fill, face_color, slide);
+    let face = if pressable {
+        face.group_press().press_scale(0.92).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+    } else {
+        face.inert()
+    };
     let knob = round(el().key("thumb").size(h, h).absolute(if on { h } else { 0.0 }, 0.0).frame_motion(slide), drop)
         .child(face);
     let track = if on { track_on } else { track_off };
@@ -373,8 +402,14 @@ fn switch_control(on: bool, size: Size, neutral: bool, disabled: bool, in_group:
         .inert();
     let ring_el = if solid { ring_el.fill(ring) } else { ring_el.border(1.0, ring) };
     let face_track =
-        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track).inert();
+        el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).continuous_corners().fill(track);
     let face_track = recolor(face_track, Property::Fill, track, slide);
+    let face_track = if pressable {
+        let press_track = if track.a == 0.0 { k.interact } else { pressed_tone(track) };
+        face_track.group_press().press_fill(press_track).press_motion(PRESS_DOWN, PRESS_UP).a11y_hidden()
+    } else {
+        face_track.inert()
+    };
     let track_el = el().key("track").size(h * 2.0, h).radius(radius).continuous_corners().animated_changes();
     let mut track_el = track_el.cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
     if !solid {

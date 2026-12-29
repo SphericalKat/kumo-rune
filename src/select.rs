@@ -10,8 +10,8 @@ use rune_headless::{
 
 use crate::base::Anchor;
 use crate::base::{
-    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, ringed, row_fill, say,
-    still,
+    On, SHADOW_LG, SHADOW_XS, Size, browser_outline, close_on_outside_press, fade, glyph, on, press_fill_feel, ringed,
+    row_fill, row_fill_press, say, still,
 };
 use crate::field::{FieldError, Label, is_click_release};
 use crate::input::metrics;
@@ -935,7 +935,7 @@ impl<'a> Select<'a> {
         let hovered = open && remembered.as_ref().is_some_and(|m| m.over_trigger);
         if self.bare {
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
-            trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
+            trigger = if off { trigger } else { press_fill_feel(trigger.hover_fill(k.tint), k.interact) };
         } else {
             let edge = if self.flat { k.hairline } else { ring_color };
             let corner = if self.flat { 0.0 } else { radius };
@@ -950,7 +950,7 @@ impl<'a> Select<'a> {
                     .inert(),
             );
             trigger = if self.disabled { trigger.layer_opacity(0.5) } else { trigger };
-            trigger = if off { trigger } else { trigger.hover_fill(k.tint) };
+            trigger = if off { trigger } else { press_fill_feel(trigger.hover_fill(k.tint), k.interact) };
         }
         if hovered {
             trigger = trigger.fill(k.tint);
@@ -1104,21 +1104,21 @@ impl<'a> Select<'a> {
             let is_selected = selected.contains(&opt.id);
             let is_highlighted = highlight == Some(i);
             let disabled = opt.disabled;
-            let mut line = row_fill(
-                row()
-                    .mx(6.0)
-                    .px(8.0)
-                    .py(6.0)
-                    .radius(4.0)
-                    .gap(8.0)
-                    .items_center()
-                    .justify_between()
-                    .unselectable()
-                    .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer }),
-                is_highlighted,
-                k.tint,
-                Anim::INSTANT,
-            );
+            let base = row()
+                .mx(6.0)
+                .px(8.0)
+                .py(6.0)
+                .radius(4.0)
+                .gap(8.0)
+                .items_center()
+                .justify_between()
+                .unselectable()
+                .cursor(if disabled { Cursor::NotAllowed } else { Cursor::Pointer });
+            let mut line = if disabled {
+                row_fill(base, is_highlighted, k.tint, Anim::INSTANT)
+            } else {
+                row_fill_press(base, is_highlighted, k.tint, k.interact, Anim::INSTANT)
+            };
             let content = match opt.content {
                 Some(content) => content.a11y_hidden(),
                 None => say(opt.label.clone(), BASE, k.text_default).a11y_hidden(),

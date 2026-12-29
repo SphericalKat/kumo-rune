@@ -19,7 +19,7 @@ use rune::{
 
 use super::labels::Labels;
 use super::previews::{PreviewError, PreviewInput, data_url_bytes, render_file_card};
-use crate::base::{On, focus_ring, glyph};
+use crate::base::{On, PRESS_DOWN, PRESS_UP, focus_ring, glyph};
 use crate::dropdown::{Dropdown, DropdownItem, Submenu};
 use crate::icons;
 use crate::theme::Theme;
@@ -640,6 +640,9 @@ fn control_button(key: String, label: String, icon: &'static Icon, look: Look, k
         .center()
         .hover_fill(Color::srgb_u8(32, 33, 36).alpha(0.06))
         .hover_motion(Anim::new(Curve::tween(0.25, Easing::EASE)), Anim::new(Curve::tween(0.25, Easing::EASE)))
+        .press_fill(Color::srgb_u8(32, 33, 36).alpha(0.14))
+        .press_scale(0.92)
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .child(glyph(icon, ICON, look.icon));
     focus_ring(button, k)
 }

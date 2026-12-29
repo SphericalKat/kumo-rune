@@ -9,8 +9,8 @@ use rune_headless::{Dismiss, Lens, StrHandler, scrim_key};
 
 use crate::base::Anchor;
 use crate::base::{
-    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, ringed, row_fill, say, selection_color,
-    still,
+    On, SHADOW_LG, Size, browser_outline, close_on_outside_press, glyph, on, press_fill_feel, press_icon_feel,
+    press_surface, ringed, row_fill, row_fill_press, say, selection_color, still,
 };
 use crate::field::FieldError;
 use crate::input::{bare, field_box, metrics};
@@ -708,19 +708,20 @@ impl PopupWire {
         } else {
             say(item.label.clone(), style, ink).a11y_hidden().h(style.line_px())
         };
-        let mut e = row_fill(
-            el().grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
-                .gap(8.0)
-                .mx(6.0)
-                .px(8.0)
-                .py(6.0)
-                .radius(4.0)
-                .unselectable()
-                .cursor(if muted { Cursor::NotAllowed } else { Cursor::Pointer }),
-            highlighted && !muted,
-            k.tint,
-            Anim::INSTANT,
-        );
+        let base = el()
+            .grid_columns(&[GridTrack::fr(1.0), GridTrack::fixed(16.0)])
+            .gap(8.0)
+            .mx(6.0)
+            .px(8.0)
+            .py(6.0)
+            .radius(4.0)
+            .unselectable()
+            .cursor(if muted { Cursor::NotAllowed } else { Cursor::Pointer });
+        let mut e = if disabled {
+            row_fill(base, highlighted && !muted, k.tint, Anim::INSTANT)
+        } else {
+            row_fill_press(base, highlighted && !muted, k.tint, k.interact, Anim::INSTANT)
+        };
         e = e.child(content);
         if selected {
             e = e.child(row().h(21.0).items_center().child(glyph(&icons::CHECK, 14.0, ink)));
@@ -2251,7 +2252,7 @@ impl<'a> Combobox<'a> {
             } else if read_only {
                 clear
             } else {
-                clear.on_press(TxHandler::from_erased(move |mut s, tx| {
+                press_icon_feel(clear, k).on_press(TxHandler::from_erased(move |mut s, tx| {
                     let state = (clear_state)(s.reborrow());
                     state.edit.clear();
                     state.all = true;
@@ -2270,7 +2271,7 @@ impl<'a> Combobox<'a> {
             caret.aria_disabled(true)
         } else {
             let toggle = wire.clone();
-            caret.press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
+            press_icon_feel(caret, k).press_on_down().on_press(TxHandler::from_erased(move |mut s, tx| {
                 toggle.toggle_trigger(s.reborrow());
                 tx.focus(focus.clone(), false);
             }))
@@ -2362,7 +2363,7 @@ impl<'a> Combobox<'a> {
         if disabled {
             return btn.layer_opacity(0.5);
         }
-        btn = btn.focusable(true).press_on_return();
+        btn = press_fill_feel(btn, k.interact).focusable(true).press_on_return();
         let toggle = wire.clone();
         let search_focus =
             self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
@@ -2451,7 +2452,7 @@ impl<'a> Combobox<'a> {
         if disabled {
             return btn.layer_opacity(0.5);
         }
-        btn = btn.focusable(true).press_on_return();
+        btn = press_fill_feel(btn, k.interact).focusable(true).press_on_return();
         let toggle = wire.clone();
         let search_focus =
             self.search_placeholder.as_ref().filter(|_| self.body.initial_focus.is_none()).map(|_| wire.search_key());
@@ -2655,7 +2656,7 @@ impl<'a> Combobox<'a> {
                 .child(glyph(&icons::X, 10.0, k.text_default));
             if !disabled && !read_only {
                 let remove_id = id.clone();
-                remove = remove.on_press(TxHandler::from_erased(move |s, tx| {
+                remove = press_surface(remove, k.interact, true).on_press(TxHandler::from_erased(move |s, tx| {
                     let next: Vec<String> = current.iter().filter(|x| **x != remove_id).cloned().collect();
                     tx.focus(focus.clone(), false);
                     if let Some(f) = &remove_change {

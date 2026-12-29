@@ -56,6 +56,12 @@ fn theme_card(fam: ThemeFamily, active: bool, dark: bool, k: &Theme) -> El {
         .fill(preview.canvas)
         .hover_fill(preview.base)
         .hover_motion(hover, hover)
+        .press_fill(preview.interact)
+        .press_scale(0.98)
+        .press_motion(
+            Curve::tween_proportional(0.06, Easing::cubic(0.0, 0.0, 0.2, 1.0)),
+            Curve::tween_proportional(0.14, Easing::cubic(0.0, 0.0, 0.2, 1.0)),
+        )
         .border(if active { 2.0 } else { 1.0 }, if active { k.brand } else { preview.hairline })
         .border_layout()
         .cursor(Cursor::Pointer)

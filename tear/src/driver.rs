@@ -279,6 +279,7 @@ impl<S> App<S> {
                 self.hit &= self.under(spot);
                 self.rt.pointer_up(x, y);
                 self.down = false;
+                self.watch.released_at = Some(self.rt.clock());
                 self.touch(false);
             }
             Act::Drag(spot, off, by) => {
@@ -297,6 +298,7 @@ impl<S> App<S> {
                 }
                 self.rt.pointer_up(x, y);
                 self.down = false;
+                self.watch.released_at = Some(self.rt.clock());
                 self.touch(false);
                 self.pointer = (x, y);
             }
@@ -318,6 +320,11 @@ impl<S> App<S> {
                     self.rt.update(|s, tx| used = capture(s, &event, tx));
                 }
                 if !used {
+                    if matches!(name.as_str(), "Enter" | "Space") {
+                        let now = self.rt.clock();
+                        self.watch.pressed_at = Some(now);
+                        self.watch.released_at = Some(now);
+                    }
                     self.rt.key(event);
                 }
             }

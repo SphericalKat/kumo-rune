@@ -1,7 +1,7 @@
 use rune::{Color, Cursor, El, IntersectionEntry, IntersectionSpec, IntoPressHandler, Tx, TxHandler, col, el, row};
 
 use crate::Theme;
-use crate::base::{say, still};
+use crate::base::{press_ink_feel, say, still};
 use crate::type_::{SM, XS, weight};
 
 use super::browser_outline;
@@ -390,7 +390,8 @@ fn toc_item(content: ItemContent, current: bool, press: Option<TxHandler>, inden
         item = item.label(label);
     }
     if let Some(press) = press {
-        item = browser_outline(item, k).role("link").focusable(true).press_on_return().on_press(press);
+        item =
+            browser_outline(press_ink_feel(item, k), k).role("link").focusable(true).press_on_return().on_press(press);
     }
     if current { item.current(rune::Current::True) } else { item }
 }

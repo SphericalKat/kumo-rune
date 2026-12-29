@@ -1,7 +1,7 @@
 use rune::{Color as Ink, Cursor, Curve, El, Shadow, Shape, Span, rich, row};
 
 use crate::Theme;
-use crate::base::{EASE, FAST, SHADOW_SM};
+use crate::base::{EASE, FAST, SHADOW_SM, press_fill_feel, pressed_tone};
 use crate::display::fading_outline;
 use crate::type_::{SM, weight};
 
@@ -201,7 +201,7 @@ impl PoweredByCloudflare {
             .child(logo)
             .child(words)
             .child(hover_shadow);
-        fading_outline(link, 8.0, fg, k)
+        fading_outline(press_fill_feel(link, pressed_tone(bg)), 8.0, fg, k)
     }
 }
 

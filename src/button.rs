@@ -6,8 +6,8 @@ use rune::{
 use rune_headless as headless;
 
 use crate::base::{
-    EASE, FAST, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient, ringed, say, still,
-    toward, wired,
+    EASE, FAST, PRESS_DOWN, PRESS_UP, SHADOW_XS, Size, Wire, fade, glyph, hover_ink, keyboard_rings, oklab_gradient,
+    press_emphasis_wash, press_surface, ringed, say, still, toward, wired,
 };
 use crate::loader::spinner;
 use crate::popup::Tooltip;
@@ -56,6 +56,7 @@ pub struct Button {
     disabled: bool,
     focusable_when_disabled: bool,
     keep_enabled_while_loading: bool,
+    no_press: bool,
     press: Option<TxHandler>,
     wire: Vec<Wire>,
     joined: Option<(bool, bool)>,
@@ -89,6 +90,7 @@ impl Button {
             disabled: false,
             focusable_when_disabled: true,
             keep_enabled_while_loading: false,
+            no_press: false,
             press: None,
             wire: Vec::new(),
             joined: None,
@@ -263,7 +265,13 @@ impl Button {
     /// A toast's close button: 20 points, tinted with the toast's own colour.
     pub(crate) fn toast_close(self, ink: Color) -> Self {
         let hovered = fade(ink, 0.15);
-        self.ghost().size(Size::Sm).icon_size(12.0).ink(ink).fixed(20.0, 20.0, 4.0).with(move |e| e.hover_fill(hovered))
+        let pressed = fade(ink, 0.28);
+        self.ghost()
+            .size(Size::Sm)
+            .icon_size(12.0)
+            .ink(ink)
+            .fixed(20.0, 20.0, 4.0)
+            .with(move |e| e.hover_fill(hovered).press_fill(pressed).press_motion(PRESS_DOWN, PRESS_UP))
     }
 
     /// Replaces the default focus rings with one keyboard-only ring of `width` points.
@@ -323,6 +331,12 @@ impl Button {
     /// adds `aria-disabled`, the cursor and the tint itself. It lives here because the ink colour is chosen at build.
     pub(crate) fn loading_look_enabled(mut self) -> Self {
         self.keep_enabled_while_loading = true;
+        self
+    }
+
+    /// Suppresses press visual feedback (used for locked toolbar items announced as `aria-disabled`).
+    pub(crate) fn no_press_feedback(mut self) -> Self {
+        self.no_press = true;
         self
     }
 
@@ -440,7 +454,8 @@ impl Button {
                 // Kumo's `group-hover` on an emphasis button also lights it while disabled; Rune gives a
                 // disabled element no hover, so an unavailable button takes the group on an outer box.
                 let base = if off { base } else { base.hover_group_pointer() };
-                base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert())
+                let base = base.child(rest).child(hovered.group_opacity(0.0, 1.0).inert());
+                if !off && !self.no_press { base.press_group().child(press_emphasis_wash(tone, corners)) } else { base }
             }
             ButtonVariant::Secondary if off => ring(e.fill(fade(k.base, 0.5)), k.line),
             ButtonVariant::Secondary => ring(e.fill(k.base).hover_fill(k.tint), k.line),
@@ -468,6 +483,18 @@ impl Button {
                 }
             }
         };
+        if !off && !self.no_press {
+            e = match self.variant {
+                ButtonVariant::Primary | ButtonVariant::Destructive => e,
+                ButtonVariant::Secondary | ButtonVariant::Ghost => press_surface(e, k.interact, false),
+                ButtonVariant::SecondaryDestructive => {
+                    press_surface(e, fade(k.danger, if k.dark { 0.18 } else { 0.12 }), false)
+                }
+                ButtonVariant::Outline => {
+                    press_surface(e, self.accent.map_or(k.interact, |(accent, _)| fade(accent, 0.18)), false)
+                }
+            };
+        }
         let outline = self.variant == ButtonVariant::Outline;
         // An outline button has an outer box, so that its text keeps its hover when it turns off. Without a press or an
         // address it can be a trigger. Then it has no box, because its press arrives on the element it returns. Turning
@@ -793,6 +820,103 @@ impl<'a> ButtonGroup<'a> {
         match &self.focus {
             Some(track) => track.watch_keys(group),
             None => group,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn has_scale(e: &El) -> bool {
+        e.handlers.get().is_some_and(|h| h.has_press_scale())
+    }
+
+    fn tracks_press_tree(e: &El) -> bool {
+        e.vis.tracks_press() || e.children.iter().any(tracks_press_tree)
+    }
+
+    fn has_scale_tree(e: &El) -> bool {
+        has_scale(e) || e.children.iter().any(has_scale_tree)
+    }
+
+    #[test]
+    fn enabled_standalone_buttons_track_press_without_scale() {
+        let variants = [
+            ButtonVariant::Primary,
+            ButtonVariant::Secondary,
+            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
+            ButtonVariant::Destructive,
+            ButtonVariant::SecondaryDestructive,
+        ];
+        for k in [Theme::light(), Theme::dark()] {
+            for variant in variants {
+                for e in [
+                    Button::new("Action").variant(variant).build(k),
+                    Button::new("Action").variant(variant).on_press(|_: &mut ()| {}).build(k),
+                    Button::new("Action").variant(variant).href("https://example.com").build(k),
+                ] {
+                    assert!(tracks_press_tree(&e), "{variant:?} (dark={}) should track press", k.dark);
+                    assert!(!has_scale_tree(&e), "{variant:?} (dark={}) should not have press_scale", k.dark);
+                    assert!(
+                        matches!(e.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
+                        "{variant:?} (dark={}) should have no non-1.0 press_scale",
+                        k.dark
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn joined_button_tracks_press_without_scale() {
+        let k = Theme::light();
+        let group = ButtonGroup::new("Actions")
+            .child(Button::new("One").primary())
+            .child(Button::new("Two"))
+            .child(Button::new("Three").ghost())
+            .build(k);
+        assert_eq!(group.children.len(), 3);
+        for (i, child) in group.children.iter().enumerate() {
+            assert!(tracks_press_tree(child), "joined button {i} should track press");
+            assert!(!has_scale_tree(child), "joined button {i} should not have press_scale");
+            assert!(
+                matches!(child.handlers.get().and_then(|h| h.press_scale_opt()), None | Some([1.0, 1.0])),
+                "joined button {i} should have no non-1.0 press_scale"
+            );
+        }
+    }
+
+    #[test]
+    fn disabled_button_has_no_press_feedback() {
+        let variants = [
+            ButtonVariant::Primary,
+            ButtonVariant::Secondary,
+            ButtonVariant::Ghost,
+            ButtonVariant::Outline,
+            ButtonVariant::Destructive,
+            ButtonVariant::SecondaryDestructive,
+        ];
+        for k in [Theme::light(), Theme::dark()] {
+            for variant in variants {
+                let e = Button::new("Action").variant(variant).disabled(true).build(k);
+                assert!(!e.vis.tracks_press(), "disabled {variant:?} (dark={}) must not track press", k.dark);
+                assert!(!has_scale(&e), "disabled {variant:?} (dark={}) must not have press_scale", k.dark);
+                if matches!(variant, ButtonVariant::Primary | ButtonVariant::Destructive | ButtonVariant::Ghost) {
+                    let inner = &e.children[0];
+                    assert!(
+                        !inner.vis.tracks_press(),
+                        "disabled boxed {variant:?} (dark={}) inner must not track press",
+                        k.dark
+                    );
+                    assert!(
+                        !has_scale(inner),
+                        "disabled boxed {variant:?} (dark={}) inner must not have press_scale",
+                        k.dark
+                    );
+                }
+            }
         }
     }
 }

@@ -8,8 +8,8 @@ use rune::{
 use rune_headless::Lens;
 
 use crate::base::{
-    EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, row_fill_steady,
-    say, settled, still,
+    EASE, FAST, On, POPUP, SHADOW_XS, browser_outline_for, fade, glyph, on, recolor, ringed, row_fill, row_fill_press,
+    row_fill_steady, row_fill_steady_press, say, settled, still,
 };
 use crate::input::bare;
 use crate::loader::Loader;
@@ -343,7 +343,7 @@ fn entry_row(entry: &Entry, highlighted: bool, fade_on_mount: bool, k: &Theme) -
         ItemBody::Simple { icon, label } => {
             simple_row(icon.as_ref(), label, entry.disabled, highlighted, fade_on_mount, k)
         }
-        ItemBody::Result(item) => result_row(item, highlighted, fade_on_mount, k),
+        ItemBody::Result(item) => result_row(item, entry.disabled, highlighted, fade_on_mount, k),
         ItemBody::Custom { content, .. } => item_row(content.clone(), entry.disabled, highlighted, fade_on_mount, k),
     }
 }
@@ -371,23 +371,26 @@ fn item_row(content: El, disabled: bool, highlighted: bool, fade_on_mount: bool,
     } else {
         Cursor::Pointer
     });
-    let row = if fade_on_mount {
-        row_fill(shape, highlighted && !disabled, k.fill, item_motion())
-    } else {
-        row_fill_steady(shape, highlighted && !disabled, k.fill, item_motion())
+    let row = match (disabled, fade_on_mount) {
+        (true, true) => row_fill(shape, false, k.fill, item_motion()),
+        (true, false) => row_fill_steady(shape, false, k.fill, item_motion()),
+        (false, true) => row_fill_press(shape, highlighted, k.fill, k.interact, item_motion()),
+        (false, false) => row_fill_steady_press(shape, highlighted, k.fill, k.interact, item_motion()),
     }
     .child(content);
     if disabled { row.layer_opacity(0.5) } else { row }
 }
 
-fn result_row(item: &ResultItem, highlighted: bool, fade_on_mount: bool, k: &Theme) -> El {
-    let shown_highlight = highlighted && !item.non_interactive;
-    let cursor = if item.non_interactive { Cursor::Default } else { Cursor::Pointer };
+fn result_row(item: &ResultItem, disabled: bool, highlighted: bool, fade_on_mount: bool, k: &Theme) -> El {
+    let interactive = !disabled && !item.non_interactive;
+    let shown_highlight = highlighted && interactive;
+    let cursor = if !interactive { Cursor::Default } else { Cursor::Pointer };
     let shape = row().w_full().items_center().gap(12.0).px(8.0).py(6.0).radius(8.0).cursor(cursor);
-    let mut content = if fade_on_mount {
-        row_fill(shape, shown_highlight, k.fill, item_motion())
-    } else {
-        row_fill_steady(shape, shown_highlight, k.fill, item_motion())
+    let mut content = match (interactive, fade_on_mount) {
+        (false, true) => row_fill(shape, shown_highlight, k.fill, item_motion()),
+        (false, false) => row_fill_steady(shape, shown_highlight, k.fill, item_motion()),
+        (true, true) => row_fill_press(shape, shown_highlight, k.fill, k.interact, item_motion()),
+        (true, false) => row_fill_steady_press(shape, shown_highlight, k.fill, k.interact, item_motion()),
     };
     if let Some(icon) = &item.icon {
         content = content.child(row().items_center().child(glyph(icon.clone(), 16.0, k.text_subtle)));

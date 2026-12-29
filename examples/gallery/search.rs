@@ -6,7 +6,7 @@ use kumo_rune::{Badge, BadgeVariant, CommandPalette, HighlightRange, Highlighted
 use rune::{Color, Cursor, El, Icon, TextStyle, Tx, col, el, icon, row};
 
 use crate::State;
-use crate::shell::{COLORS, say};
+use crate::shell::{COLORS, PRESS_DOWN, PRESS_UP, say};
 
 const KEY: &str = "search";
 
@@ -118,6 +118,8 @@ pub fn button(k: &Theme) -> El {
         .radius(8.0)
         .fill(k.control)
         .hover_group_pointer()
+        .press_fill(k.interact)
+        .press_motion(PRESS_DOWN, PRESS_UP)
         .cursor(Cursor::Pointer)
         .role("button")
         .focusable(true)

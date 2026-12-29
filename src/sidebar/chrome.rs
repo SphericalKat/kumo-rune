@@ -7,7 +7,7 @@ use rune::{
     col, el, row,
 };
 
-use crate::base::{EASE, Size, glyph, still};
+use crate::base::{EASE, PRESS_DOWN, PRESS_UP, Size, glyph, press_surface, still};
 use crate::loader::shimmer_line;
 use crate::{Button, Theme, icons};
 
@@ -457,23 +457,27 @@ impl<'a> SidebarTrigger<'a> {
             .group_color(k.text_default);
         let frame = glyph(&PANEL_FRAME, 18.0, k.text_subtle).group_color(k.text_default);
         let icon = el().size(18.0, 18.0).shrink_by(0.0).child(frame).child(line);
-        still(el())
-            .key(ctx.keyed("trigger"))
-            .role("button")
-            .label(if open { "Collapse sidebar" } else { "Expand sidebar" })
-            .expanded(open)
-            .focusable(true)
-            .press_on_return()
-            .hover_group_pointer()
-            .size(34.0, 34.0)
-            .shrink_by(0.0)
-            .center()
-            .radius(8.0)
-            .cursor(Cursor::Pointer)
-            .hover_fill(k.tint)
-            .focus_ring(2.0, -2.0, k.brand)
-            .on_press(ctx.toggle_handler())
-            .child(icon)
+        press_surface(
+            still(el())
+                .key(ctx.keyed("trigger"))
+                .role("button")
+                .label(if open { "Collapse sidebar" } else { "Expand sidebar" })
+                .expanded(open)
+                .focusable(true)
+                .press_on_return()
+                .hover_group_pointer()
+                .size(34.0, 34.0)
+                .shrink_by(0.0)
+                .center()
+                .radius(8.0)
+                .cursor(Cursor::Pointer)
+                .hover_fill(k.tint)
+                .focus_ring(2.0, -2.0, k.brand)
+                .on_press(ctx.toggle_handler())
+                .child(icon),
+            k.interact,
+            false,
+        )
     }
 }
 
@@ -519,13 +523,22 @@ impl<'a> SidebarRail<'a> {
     /// 2 point brand-tinted line shows on hover. The strip is hidden below 640 points.
     pub fn build(self, k: &Theme) -> El {
         let ctx = self.ctx;
-        let line = el().absolute(8.0, 0.0).w(2.0).h_full().fill(Color::TRANSPARENT).group_fill(k.brand.alpha(0.2));
+        let line = el()
+            .absolute(8.0, 0.0)
+            .w(2.0)
+            .h_full()
+            .fill(Color::TRANSPARENT)
+            .group_fill(k.brand.alpha(0.2))
+            .group_press()
+            .press_fill(k.brand.alpha(0.35))
+            .press_motion(PRESS_DOWN, PRESS_UP);
         let mut e = el()
             .key(ctx.keyed("rail"))
             .role("button")
             .label("Toggle sidebar")
             .focusable(false)
             .hover_group()
+            .press_group()
             .cursor(Cursor::Pointer)
             .w(16.0)
             .shrink_by(0.0)
