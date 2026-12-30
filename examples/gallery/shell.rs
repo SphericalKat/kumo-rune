@@ -52,11 +52,18 @@ fn site_style(style: TextStyle) -> TextStyle {
 
 /// Gives every text in `e` the site's letter spacing. Kumo's popups take it, because they sit outside the demos.
 pub fn site_spacing(mut e: El) -> El {
-    if let Some(style) = e.text.as_ref().map(|t| t.style) {
-        e = e.font(site_style(style));
-    }
-    e.children = std::mem::take(&mut e.children).into_iter().map(site_spacing).collect();
+    site_spacing_in_place(&mut e);
     e
+}
+
+fn site_spacing_in_place(e: &mut El) {
+    if let Some(style) = e.text.as_ref().map(|t| t.style) {
+        let moved = std::mem::replace(e, el());
+        *e = moved.font(site_style(style));
+    }
+    for child in &mut e.children {
+        site_spacing_in_place(child);
+    }
 }
 
 /// A text of the page frame.
@@ -658,6 +665,7 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
         .into_iter()
         .map(|(name, body)| {
             let slug = crate::slug(name);
+            let cell_key = format!("gallery-cell-{slug}");
             let title = row()
                 .absolute(16.0, 16.0)
                 .hover_group_pointer()
@@ -674,7 +682,8 @@ fn home_cells(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> Vec<El> {
                 .child(
                     site_spacing(Text::new(name).bold().secondary().build(k)).a11y_hidden().group_color(k.text_default),
                 );
-            el().w_full()
+            el().key(cell_key)
+                .w_full()
                 .aspect_ratio(1.0)
                 .fill(k.canvas)
                 .child(title)
@@ -696,6 +705,7 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         1
     };
     let grid = el()
+        .key("gallery-home-grid")
         .w_full()
         // Equal columns, also when a cell cannot get that narrow.
         .grid_columns(&vec![GridTrack::minmax(GridTrack::fixed(0.0), GridTrack::fr(1.0)); columns])
@@ -704,6 +714,7 @@ fn home_scroll(s: &State, k: &'static Theme, layer: &mut Vec<El>) -> El {
         .children(home_cells(s, k, layer));
     let content: El = if desktop {
         row()
+            .key("gallery-home-desktop")
             .w_full()
             .child(col().grow(1.0).shrink().min_w(0.0).fill(k.canvas).child(grid))
             .child(el().w(1.0).shrink_by(0.0).self_stretch().fill(k.hairline))

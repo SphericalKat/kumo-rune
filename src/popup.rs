@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::rc::Rc;
@@ -31,7 +31,7 @@ enum PlacementAnchor {
 }
 
 /// Stores where a popup landed, the offset that keeps it inside the window, its arrow and its scale
-/// origin.
+/// origin. Returns `true` when any view-visible placement value changed.
 #[expect(clippy::too_many_arguments, reason = "anchor, panel, placement and containment")]
 fn store_placed(
     s: StateAccess<'_>,
@@ -48,12 +48,14 @@ fn store_placed(
     anchor: [f32; 4],
     rect: [f32; 4],
     panel_size: Option<[f32; 2]>,
-) {
+) -> bool {
     let placed =
         placement(preferred, align, gap, margin, align_offset, contain, show_arrow, root, anchor, rect, panel_size);
     let popups = &mut lens(s).popups;
-    popups.place(id.to_owned(), placed.arrow, placed.origin, placed.side, [anchor, placed.visual]);
-    popups.set_shift(id, placed.shift);
+    let placed_changed =
+        popups.place(id.to_owned(), placed.arrow, placed.origin, placed.side, gap, [anchor, placed.visual]);
+    let shift_changed = popups.set_shift(id, placed.shift);
+    placed_changed || shift_changed
 }
 
 /// Where a popup with a rectangle lands: its shift, arrow, scale origin, side and rectangle after the shift.
@@ -177,19 +179,23 @@ fn arrowed(
     // room, as Floating UI does. The side of the last pass only serves until this build's layouts are there.
     let requested = side;
     let trigger = headless::trigger_key(key);
-    let now = placed_now(
-        &anchor_kind,
-        &trigger,
-        requested,
-        align,
-        gap,
-        margin,
-        align_offset,
-        contain,
-        show_arrow,
-        &content_key,
-        natural.as_ref(),
-    );
+    let now = if matches!(anchor_kind, PlacementAnchor::Rect(_)) || ui.popups.arrow(key).is_none() {
+        placed_now(
+            &anchor_kind,
+            &trigger,
+            requested,
+            align,
+            gap,
+            margin,
+            align_offset,
+            contain,
+            show_arrow,
+            &content_key,
+            natural.as_ref(),
+        )
+    } else {
+        None
+    };
     let placed = now.as_ref().map(|p| p.arrow).or_else(|| ui.popups.arrow(key));
     let landed = now.as_ref().map_or_else(|| ui.popups.side(key, requested), |p| p.side);
     let side = placed.map_or(landed, |a| a.side);
@@ -243,94 +249,61 @@ fn arrowed(
     panel = panel.offset(offset[0], offset[1]).origin(origin[0], origin[1]);
     let preferred = requested;
     let panel = panel.key(content_key).child(edge).child(holder).on_layout_any(move |rect, tx: &mut Tx| {
-        let (lens, id) = (Rc::clone(&lens), id.clone());
-        let trigger = trigger.clone();
-        let anchor_kind = anchor_kind.clone();
-        let place = move |panel_size: Option<[f32; 2]>, tx: &mut Tx| match anchor_kind {
-            PlacementAnchor::Rect(r) => {
-                let (lens, id) = (Rc::clone(&lens), id.clone());
-                tx.read_layout_erased("kit-root", move |s, root, _| {
-                    let Some(root) = root else { return };
-                    store_placed(
-                        s,
-                        &lens,
-                        &id,
-                        preferred,
-                        align,
-                        gap,
-                        margin,
-                        align_offset,
-                        contain,
-                        show_arrow,
-                        root,
-                        r,
-                        rect,
-                        panel_size,
-                    );
-                });
-            }
+        let panel_size: Rc<Cell<Option<[f32; 2]>>> = Rc::new(Cell::new(None));
+        if let Some((key, pw, ph)) = natural.clone() {
+            let slot = Rc::clone(&panel_size);
+            tx.read_layout_erased(key, move |_, body, tx| {
+                slot.set(body.map(|r| [r[2] + pw, r[3] + ph]));
+                tx.live_only();
+            });
+        }
+        let anchor_slot: Rc<Cell<Option<[f32; 4]>>> = Rc::new(Cell::new(match anchor_kind {
+            PlacementAnchor::Rect(r) => Some(r),
+            PlacementAnchor::Key(_) | PlacementAnchor::Trigger => None,
+        }));
+        match &anchor_kind {
+            PlacementAnchor::Rect(_) => {}
             PlacementAnchor::Key(k) => {
-                let (lens, id, trigger) = (Rc::clone(&lens), id.clone(), trigger.clone());
-                tx.read_layout_erased(k, move |s, anchor, tx| {
-                    let Some(anchor) = anchor else { return };
-                    let (lens, id) = (Rc::clone(&lens), id.clone());
-                    tx.read_layout_erased("kit-root", move |s2, root, _| {
-                        let Some(root) = root else { return };
-                        store_placed(
-                            s2,
-                            &lens,
-                            &id,
-                            preferred,
-                            align,
-                            gap,
-                            margin,
-                            align_offset,
-                            contain,
-                            show_arrow,
-                            root,
-                            anchor,
-                            rect,
-                            panel_size,
-                        );
-                    });
-                    let _ = (s, trigger);
+                let slot = Rc::clone(&anchor_slot);
+                tx.read_layout_erased(k.clone(), move |_, anchor, tx| {
+                    slot.set(anchor);
+                    tx.live_only();
                 });
             }
             PlacementAnchor::Trigger => {
-                let (lens, id) = (Rc::clone(&lens), id.clone());
-                tx.read_layout_erased(trigger, move |s, anchor, tx| {
-                    let Some(anchor) = anchor else { return };
-                    let (lens, id) = (Rc::clone(&lens), id.clone());
-                    tx.read_layout_erased("kit-root", move |s2, root, _| {
-                        let Some(root) = root else { return };
-                        store_placed(
-                            s2,
-                            &lens,
-                            &id,
-                            preferred,
-                            align,
-                            gap,
-                            margin,
-                            align_offset,
-                            contain,
-                            show_arrow,
-                            root,
-                            anchor,
-                            rect,
-                            panel_size,
-                        );
-                    });
-                    let _ = s;
+                let slot = Rc::clone(&anchor_slot);
+                tx.read_layout_erased(trigger.clone(), move |_, anchor, tx| {
+                    slot.set(anchor);
+                    tx.live_only();
                 });
             }
-        };
-        if let Some((key, pw, ph)) = natural.clone() {
-            tx.read_layout_erased(key, move |_, body, tx| {
-                place(body.map(|r| [r[2] + pw, r[3] + ph]), tx);
-            });
-        } else {
-            place(None, tx);
         }
+        let (lens, id) = (Rc::clone(&lens), id.clone());
+        tx.read_layout_erased("kit-root", move |s, root, tx| {
+            let (Some(root), Some(anchor)) = (root, anchor_slot.get()) else {
+                tx.live_only();
+                return;
+            };
+            if !store_placed(
+                s,
+                &lens,
+                &id,
+                preferred,
+                align,
+                gap,
+                margin,
+                align_offset,
+                contain,
+                show_arrow,
+                root,
+                anchor,
+                rect,
+                panel_size.get(),
+            ) {
+                tx.live_only();
+            }
+        });
+        tx.live_only();
     });
     (panel, landed)
 }
@@ -376,12 +349,17 @@ fn scrolled_away(lens: &Lens<Ui>, key: &str, tooltip: bool) -> BoolHandler {
     let (lens, key) = (Rc::clone(lens), key.to_owned());
     BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
         let ui = lens(s);
-        ui.set_visible(&key, on);
+        let active = tooltip && ui.popups.tip_open(&key);
+        let vis_changed = ui.set_visible(&key, on, active);
+        let mut closed = false;
         if !on {
             ui.popups.gate_reset(&key);
             if tooltip {
-                ui.popups.tip_away(&key, tx);
+                closed = ui.popups.tip_away(&key, tx);
             }
+        }
+        if !(active && vis_changed) && !closed {
+            tx.live_only();
         }
     })
 }
@@ -1046,14 +1024,17 @@ impl TipWires<'_> {
             }
             lens(s.reborrow()).popups.tips.set_callbacks(&key, on_open.clone());
             let ui = lens(s);
-            if on {
+            let changed = if on {
                 foresee(&lens, &key, place, tx);
                 ui.popups.tips.join(&key, group.as_deref());
-                ui.popups.tip_enter(&key, delay, tx);
+                ui.popups.tip_enter(&key, delay, tx)
             } else if use_bridge {
-                ui.popups.tip_leave(&key, close_delay, tx);
+                ui.popups.tip_leave(&key, close_delay, tx)
             } else {
-                ui.popups.tip_leave_direct(&key, close_delay, tx);
+                ui.popups.tip_leave_direct(&key, close_delay, tx)
+            };
+            if !changed {
+                tx.live_only();
             }
         });
         let (lens, key, group) = own();
@@ -1119,22 +1100,32 @@ impl TipWires<'_> {
 fn foresee(lens: &Lens<Ui>, key: &str, (side, align, gap): (Side, rune::Align, f32), tx: &mut Tx) {
     /// About one line of text, with its padding.
     const SIZE: [f32; 2] = [80.0, 30.6];
-    let (lens, id) = (Rc::clone(lens), key.to_owned());
+    let anchor_slot: Rc<Cell<Option<[f32; 4]>>> = Rc::new(Cell::new(None));
+    let slot = Rc::clone(&anchor_slot);
     tx.read_layout_erased(headless::trigger_key(key), move |_, anchor, tx| {
-        let Some(anchor) = anchor else { return };
-        tx.read_layout_erased("kit-root", move |s, root, _| {
-            let Some([x, y, w, h]) = root else { return };
-            let landed = resolve_side(side, align, anchor, SIZE, [x, y, x + w, y + h], gap, 5.0, true);
-            let origin = match landed {
-                Side::Top => [0.5, 1.0 + gap / SIZE[1]],
-                Side::Bottom => [0.5, -gap / SIZE[1]],
-                Side::Left => [1.0 + gap / SIZE[0], 0.5],
-                Side::Right => [-gap / SIZE[0], 0.5],
-            };
-            let popups = &mut lens(s).popups;
-            popups.set_trigger_rect(&id, anchor);
-            popups.foresee(id, origin, landed);
-        });
+        slot.set(anchor);
+        tx.live_only();
+    });
+    let (lens, id) = (Rc::clone(lens), key.to_owned());
+    tx.read_layout_erased("kit-root", move |s, root, tx| {
+        let (Some([x, y, w, h]), Some(anchor)) = (root, anchor_slot.get()) else {
+            tx.live_only();
+            return;
+        };
+        let landed = resolve_side(side, align, anchor, SIZE, [x, y, x + w, y + h], gap, 5.0, true);
+        let origin = match landed {
+            Side::Top => [0.5, 1.0 + gap / SIZE[1]],
+            Side::Bottom => [0.5, -gap / SIZE[1]],
+            Side::Left => [1.0 + gap / SIZE[0], 0.5],
+            Side::Right => [-gap / SIZE[0], 0.5],
+        };
+        let popups = &mut lens(s).popups;
+        let open = popups.tip_open(&id);
+        popups.set_trigger_rect(&id, anchor);
+        popups.foresee(id, origin, landed);
+        if !open {
+            tx.live_only();
+        }
     });
 }
 
@@ -1507,10 +1498,13 @@ impl<'a> Popover<'a> {
             let (lens, key, close_delay) = (Rc::clone(&self.ui.lens), self.key.clone(), self.close_delay);
             let hover = BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
                 let ui = lens(s);
-                if on {
-                    ui.popups.pop_hover_enter(&key, delay, tx);
+                let changed = if on {
+                    ui.popups.pop_hover_enter(&key, delay, tx)
                 } else {
-                    ui.popups.pop_hover_leave(&key, close_delay, tx);
+                    ui.popups.pop_hover_leave(&key, close_delay, tx)
+                };
+                if !changed {
+                    tx.live_only();
                 }
             });
             trigger = rest_on(trigger, &self.ui.lens, &self.key, false, hover.clone());
@@ -1520,7 +1514,12 @@ impl<'a> Popover<'a> {
         let mut landed_side = self.ui.popups.side(&self.key, self.side);
         trigger = trigger.chain_on_layout_handler(LayoutHandler::from_erased({
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            move |s, rect, _| lens(s).popups.set_trigger_rect(&key, rect)
+            move |s, rect, tx| {
+                let changed = lens(s).popups.set_trigger_rect(&key, rect);
+                if !open || !changed {
+                    tx.live_only();
+                }
+            }
         }));
         let margin = if self.fit { 4.5 } else { 5.0 };
         let mut pop = headless::Popover::new(self.key.clone()).open(open).modal(false).trigger(trigger);
@@ -1791,15 +1790,16 @@ impl PopupState {
         self.shifts.get(key).copied()
     }
 
-    fn set_shift(&mut self, key: &str, shift: [f32; 2]) {
+    fn set_shift(&mut self, key: &str, shift: [f32; 2]) -> bool {
         let changed =
             self.shifts.get(key).is_none_or(|old| (old.0 - shift[0]).abs() > 0.001 || (old.1 - shift[1]).abs() > 0.001);
         if changed {
             self.shifts.insert(key.to_owned(), (shift[0], shift[1]));
         }
+        changed
     }
 
-    pub(crate) fn set_trigger_rect(&mut self, key: &str, rect: [f32; 4]) {
+    pub(crate) fn set_trigger_rect(&mut self, key: &str, rect: [f32; 4]) -> bool {
         let same = self.triggers.get(key).is_some_and(|old| {
             (old[0] - rect[0]).abs() < 0.01
                 && (old[1] - rect[1]).abs() < 0.01
@@ -1809,14 +1809,17 @@ impl PopupState {
         if !same {
             self.triggers.insert(key.to_owned(), rect);
         }
+        !same
     }
 
     /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
     /// rounds each edge on its own, and a place between two pixels the other way.
     fn whole_gap(&self, key: &str, side: Side, gap: f32) -> f32 {
         let Some([[x, y, w, h], [.., pw, ph]]) = self.rects.get(key) else { return gap };
-        let away = |edge: f32| whole_place(edge + gap) - edge;
-        let toward = |edge: f32, size: f32| edge - size - whole_place(edge - size - gap);
+        let away = |edge: f32| (whole_place(f64::from(edge) + f64::from(gap)) - f64::from(edge)) as f32;
+        let toward = |edge: f32, size: f32| {
+            (f64::from(edge) - f64::from(size) - whole_place(f64::from(edge) - f64::from(size) - f64::from(gap))) as f32
+        };
         match side {
             Side::Bottom => away(y + h),
             Side::Right => away(x + w),
@@ -1837,16 +1840,34 @@ impl PopupState {
         arrow: Arrow,
         origin: [f32; 2],
         side: rune::Side,
+        gap: f32,
         rects: [[f32; 4]; 2],
-    ) {
+    ) -> bool {
+        let old_covers = self.covers_anchor(&key, side);
+        let old_gap = self.rects.contains_key(&key).then(|| self.whole_gap(&key, side, gap));
+        let mut changed = false;
         self.rects.insert(key.clone(), rects);
-        if self.arrows.get(&key) != Some(&arrow) || self.origins.get(&key) != Some(&origin) {
+        let new_covers = covers(rects[0], rects[1], side);
+        let new_gap = self.whole_gap(&key, side, gap);
+        if old_covers != new_covers || old_gap.is_none_or(|old| (old - new_gap).abs() > 0.001) {
+            changed = true;
+        }
+        let arrow_changed =
+            self.arrows.get(&key).is_none_or(|old| old.side != arrow.side || (old.along - arrow.along).abs() > 0.001);
+        let origin_changed = self
+            .origins
+            .get(&key)
+            .is_none_or(|old| (old[0] - origin[0]).abs() > 0.001 || (old[1] - origin[1]).abs() > 0.001);
+        if arrow_changed || origin_changed {
             self.arrows.insert(key.clone(), arrow);
             self.origins.insert(key.clone(), origin);
+            changed = true;
         }
         if self.sides.get(&key) != Some(&side) {
             self.sides.insert(key, side);
+            changed = true;
         }
+        changed
     }
 
     /// Records where the closed tooltip with `key` will land, unless it already landed on that side once.
@@ -1948,41 +1969,46 @@ impl PopupState {
         self.tips.open.as_ref().is_some_and(|(k, focused)| k == key && *focused)
     }
 
-    pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+    pub(crate) fn tip_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) -> bool {
         self.tips.hover = Some(key.to_owned());
         self.tips.pending = None;
         if self.tip_open(key) {
             self.tips.closing = None;
             self.bridge = None;
-            return;
+            return false;
         }
         let now = tx.clock();
         if let Some(warmth) = self.tips.warm(key, now) {
             // The tooltip that closed a moment ago comes back with its motion, from where it is.
             self.open_tip(key, false, warmth == Warmth::Neighbour, now);
+            true
         } else if delay <= 0.0 {
             self.open_tip(key, false, false, now);
+            true
         } else {
             self.tips.pending = Some((key.to_owned(), now + delay));
             self.tips.delay = delay;
             self.wake(tx);
+            false
         }
     }
 
-    pub(crate) fn tip_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+    pub(crate) fn tip_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) -> bool {
         if self.tips.hover.as_deref() == Some(key) {
             self.tips.hover = None;
         }
         if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
             self.tips.pending = None;
         }
-        if self.tip_open(key) {
+        let was_open = self.tip_open(key);
+        if was_open {
             self.cross(key, true, close_delay, tx);
         }
+        was_open
     }
 
     /// Closes a non-hoverable tooltip after the trigger is left, without a safe polygon to the panel.
-    pub(crate) fn tip_leave_direct(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
+    pub(crate) fn tip_leave_direct(&mut self, key: &str, close_delay: f64, tx: &mut Tx) -> bool {
         if self.tips.hover.as_deref() == Some(key) {
             self.tips.hover = None;
         }
@@ -1994,10 +2020,14 @@ impl PopupState {
                 let due = tx.clock() + close_delay;
                 self.tips.closing = Some((key.to_owned(), due));
                 self.wake(tx);
+                false
             } else {
                 self.close_tip(tx.clock());
                 tx.animated();
+                true
             }
+        } else {
+            false
         }
     }
 
@@ -2066,7 +2096,7 @@ impl PopupState {
     }
 
     /// Closes a tooltip because its trigger scrolled out of view, with its closing motion.
-    pub(crate) fn tip_away(&mut self, key: &str, tx: &mut Tx) {
+    pub(crate) fn tip_away(&mut self, key: &str, tx: &mut Tx) -> bool {
         if self.tips.pending.as_ref().is_some_and(|(k, _)| k == key) {
             self.tips.pending = None;
         }
@@ -2079,6 +2109,9 @@ impl PopupState {
         if self.tip_open(key) {
             self.close_tip(tx.clock());
             tx.animated();
+            true
+        } else {
+            false
         }
     }
 
@@ -2152,7 +2185,7 @@ impl PopupState {
         self.pop_hover.get(key).is_some_and(|p| p.open && now - p.opened_at < PATIENT_PRESS)
     }
 
-    pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) {
+    pub(crate) fn pop_hover_enter(&mut self, key: &str, delay: f64, tx: &mut Tx) -> bool {
         let now = tx.clock();
         self.closed_at_once.remove(key);
         self.bridge = None;
@@ -2164,20 +2197,23 @@ impl PopupState {
             if delay <= 0.0 {
                 p.open = true;
                 p.opened_at = now;
-            } else {
-                p.due_open = Some(now + delay);
-                self.wake(tx);
+                return true;
             }
+            p.due_open = Some(now + delay);
+            self.wake(tx);
         }
+        false
     }
 
-    pub(crate) fn pop_hover_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) {
-        let Some(p) = self.pop_hover.get_mut(key) else { return };
+    pub(crate) fn pop_hover_leave(&mut self, key: &str, close_delay: f64, tx: &mut Tx) -> bool {
+        let Some(p) = self.pop_hover.get_mut(key) else { return false };
         p.hovered = false;
         p.due_open = None;
-        if p.open {
+        let was_open = p.open;
+        if was_open {
             self.cross(key, false, close_delay, tx);
         }
+        was_open
     }
 
     /// Starts the opening delay again when the pointer moves by more than a point.

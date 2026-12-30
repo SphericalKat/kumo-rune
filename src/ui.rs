@@ -1038,9 +1038,9 @@ impl Ui {
         !self.invisible.contains(key)
     }
 
-    pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
+    pub(crate) fn set_visible(&mut self, key: &str, on: bool, notify: bool) -> bool {
         let changed = if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) };
-        if changed {
+        if changed && notify {
             self.visibility_dirty = true;
         }
         changed

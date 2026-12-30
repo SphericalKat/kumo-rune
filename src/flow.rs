@@ -519,8 +519,11 @@ impl<'a> Flow<'a> {
             let overflow = {
                 let ui = lens(s.reborrow());
                 let mem = ui.flow.entry(key.clone()).or_default();
-                if mem.wrapper != Some(rect) {
-                    mem.wrapper = Some(rect);
+                let size_changed = mem
+                    .wrapper
+                    .is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01);
+                mem.wrapper = Some(rect);
+                if size_changed {
                     rebuild = true;
                 }
                 if canvas {
@@ -805,15 +808,14 @@ fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
     el.chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
         let ui = lens(s);
         let mem = ui.flow.entry(key.clone()).or_default();
-        let mut changed = false;
+        let mut changed = !mem.nodes.contains_key(&node_id);
         let entry = mem.nodes.entry(node_id.clone()).or_default();
         if (entry.width - rect[2]).abs() > 0.0001 || (entry.height - rect[3]).abs() > 0.0001 {
             entry.width = rect[2];
             entry.height = rect[3];
             changed = true;
         }
-        if mem.node_rects.get(&node_id) != Some(&rect) {
-            mem.node_rects.insert(node_id.clone(), rect);
+        if mem.node_rects.insert(node_id.clone(), rect).is_none() {
             changed = true;
         }
         if !changed {
@@ -830,8 +832,8 @@ fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, slots: Vec<u
         let mut changed = false;
         for slot in &slots {
             let slot_key = (node_id.clone(), *slot);
-            if mem.anchors.get(&slot_key) != Some(&rect) {
-                mem.anchors.insert(slot_key, rect);
+            let prev = mem.anchors.insert(slot_key, rect);
+            if prev.is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01) {
                 changed = true;
             }
         }

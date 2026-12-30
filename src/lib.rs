@@ -122,7 +122,10 @@ pub fn root_themed(page: rune::El, layer: Vec<rune::El>, k: &Theme) -> rune::El 
 
 fn root_with_highlight(mut page: rune::El, mut layer: Vec<rune::El>, highlight: rune::Color) -> rune::El {
     base::finish_tree(&mut page, highlight);
-    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let mut page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    if page.key_ref().is_none() {
+        page = page.key("kumo-page");
+    }
     let watches = base::prepare_layer(&mut layer, highlight);
     layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
@@ -451,5 +454,186 @@ mod press_tests {
             let item = LegendItem::small("Requests", k.brand, "42").on_press(|_: &mut TestApp| {}).build(k);
             assert!(item.vis.tracks_press(), "interactive legend item should track press");
         }
+    }
+}
+
+#[cfg(test)]
+mod perf_tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime, ScrollSpec, Spring, col, el, row, text, text_input};
+
+    const DT: f64 = 1.0 / 60.0;
+
+    struct ScrollPerfApp {
+        ui: Ui,
+        select: SelectState,
+        auto: SuggestState,
+        combo: SuggestState,
+        dropdown_open: bool,
+        popover_open: bool,
+    }
+
+    impl ScrollPerfApp {
+        fn new() -> Self {
+            Self {
+                ui: Ui::new(|s: &mut Self| &mut s.ui),
+                select: SelectState::new(),
+                auto: SuggestState::default(),
+                combo: SuggestState::default(),
+                dropdown_open: false,
+                popover_open: false,
+            }
+        }
+    }
+
+    fn drive_poll(rt: &mut Runtime<ScrollPerfApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    fn scroll_perf_view(s: &ScrollPerfApp, _: &mut Cx<ScrollPerfApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let content = col()
+            .w_full()
+            .gap(16.0)
+            .child(el().w_full().h(180.0))
+            .child(Tooltip::new(&s.ui, "tip", "Helpful tooltip").open(true).build(
+                Button::new("Hover me").key("tip-btn").build(k),
+                k,
+                &mut layer,
+            ))
+            .child(
+                Select::new(&s.ui, "sel", &s.select, |s: &mut ScrollPerfApp| &mut s.select)
+                    .placeholder("Pick one")
+                    .option("a", "Alpha")
+                    .build(k, &mut layer),
+            )
+            .child(
+                Autocomplete::new("auto", "Auto", &s.auto, |s: &mut ScrollPerfApp| &mut s.auto)
+                    .options(["One", "Two"])
+                    .build(k, &mut layer),
+            )
+            .child(
+                Combobox::new("combo", "Combo", &s.combo, |s: &mut ScrollPerfApp| &mut s.combo)
+                    .option("a", "Alpha")
+                    .build(k, &mut layer),
+            )
+            .child(
+                Dropdown::new(&s.ui, "dd", "Menu", s.dropdown_open)
+                    .item(DropdownItem::new("Item"))
+                    .on_open_change(|s: &mut ScrollPerfApp, open| s.dropdown_open = open)
+                    .build(Button::new("Open menu"), k, &mut layer),
+            )
+            .child(
+                Popover::new(&s.ui, "pop", s.popover_open)
+                    .content(text("Body"))
+                    .on_open_change(|s: &mut ScrollPerfApp, open| s.popover_open = open)
+                    .build(Button::new("Open popover").build(k), k, &mut layer),
+            )
+            .child(Flow::new(&s.ui, "flow").node("A").node("B").build(k, &mut layer))
+            .child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    fn rect_of<S: 'static>(rt: &Runtime<S>, key: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing element key={key:?}"))
+            .rect
+    }
+
+    #[test]
+    fn scroll_with_popups_select_suggest_dropdown_flow_commits_zero_times() {
+        for scale in [1.0f32, 2.0f32] {
+            let mut rt = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, scale));
+            rt.check_live_only(false);
+            for _ in 0..8 {
+                drive_poll(&mut rt, DT);
+            }
+            let commits0 = rt.stats.commits;
+            rt.pointer_move(200.0, 200.0);
+            drive_poll(&mut rt, DT);
+            let commits0 = rt.stats.commits.max(commits0);
+            for _ in 0..8 {
+                rt.wheel(200.0, 200.0, -10.0);
+                drive_poll(&mut rt, DT);
+            }
+            assert_eq!(
+                rt.stats.commits, commits0,
+                "scale={scale}: scrolling with closed controls and an in-bounds open tooltip must not commit the view"
+            );
+
+            // Re-run with the debug live_only auditor enabled to confirm no stale view differences.
+            let mut audit = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, scale));
+            for _ in 0..8 {
+                drive_poll(&mut audit, DT);
+            }
+            audit.pointer_move(200.0, 200.0);
+            drive_poll(&mut audit, DT);
+            for _ in 0..8 {
+                audit.wheel(200.0, 200.0, -10.0);
+                drive_poll(&mut audit, DT);
+            }
+            assert!(
+                audit.live_only_warnings().is_empty(),
+                "scale={scale}: live_only audit reported stale view warnings: {:?}",
+                audit.live_only_warnings()
+            );
+        }
+    }
+
+    #[test]
+    fn open_tooltip_still_flips_when_scrolled_to_top_edge() {
+        let mut rt = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            drive_poll(&mut rt, DT);
+        }
+        // Scroll the trigger right to the top edge so Side::Top no longer fits.
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 188.0));
+        for _ in 0..8 {
+            drive_poll(&mut rt, DT);
+        }
+        let trigger = rect_of(&rt, "tip-trigger");
+        let panel = rect_of(&rt, "tip-tooltip");
+        assert!(
+            panel[1] >= trigger[1] + trigger[3] - 1.0,
+            "tooltip should flip below trigger when scrolled to top edge (trigger={trigger:?}, panel={panel:?})"
+        );
+    }
+
+    #[test]
+    fn finish_tree_matches_colors_at_once_and_selectable_texts() {
+        let highlight = rune::Color::srgb(0x336699);
+        let animated_inner = text("anim").motion(Spring::smooth(0.2, 0.0));
+        let animated_box = col().animated_changes().child(animated_inner);
+        let plain = text("plain");
+        let pressed = row().on_press(|_: &mut ()| {}).child(text("btn-label"));
+        let hidden = row().unselectable().child(text("no-select"));
+        let input = text_input(&rune::TextEdit::default(), type_::BASE).child(text("in-input"));
+        let mut tree = col().child(plain).child(animated_box).child(pressed).child(hidden).child(input);
+
+        base::finish_tree(&mut tree, highlight);
+        assert_eq!(tree.cold.rare_get().and_then(|r| r.motion), Some(Spring::NONE));
+        let plain_el = &tree.children[0];
+        assert!(plain_el.text.as_ref().is_some_and(|t| t.selectable));
+        assert_eq!(plain_el.cold.rare_get().and_then(|r| r.motion), None);
+
+        let anim_box = &tree.children[1];
+        assert_eq!(anim_box.cold.rare_get().and_then(|r| r.motion), None);
+        let anim_txt = &anim_box.children[0];
+        assert!(anim_txt.text.as_ref().is_some_and(|t| t.selectable));
+        assert_eq!(anim_txt.cold.rare_get().and_then(|r| r.motion), Some(Spring::smooth(0.2, 0.0)));
+
+        let btn_txt = &tree.children[2].children[0];
+        assert!(!btn_txt.text.as_ref().is_some_and(|t| t.selectable));
+        let hidden_txt = &tree.children[3].children[0];
+        assert!(!hidden_txt.text.as_ref().is_some_and(|t| t.selectable));
+        let input_txt = &tree.children[4].children[0];
+        assert!(!input_txt.text.as_ref().is_some_and(|t| t.selectable));
     }
 }

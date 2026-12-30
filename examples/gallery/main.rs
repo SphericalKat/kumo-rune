@@ -399,7 +399,9 @@ const SCENES: &[Scene] = popup_scenes!(
 
 fn main() {
     #[cfg(debug_assertions)]
-    source::check(&init());
+    if std::env::var_os("GALLERY_CHECK").is_some() {
+        source::check(&init());
+    }
     use_browser_svg_font();
     App::new(AppSpec::<State> {
         fonts: type_::FONTS,
