@@ -394,7 +394,14 @@ impl PopupWire {
 
     fn watch_visibility(&self, e: El) -> El {
         let state = Rc::clone(&self.state);
-        e.on_visible_handler(BoolHandler::from_erased(move |s, on, _| (state)(s).visible = on))
+        e.on_visible_handler(BoolHandler::from_erased(move |s, on, tx| {
+            let st = (state)(s);
+            let changed = st.visible != on;
+            st.visible = on;
+            if !st.open || !changed {
+                tx.live_only();
+            }
+        }))
     }
 
     /// The typed text to match against, trimmed. An option list opened without a query shows every option.
@@ -954,10 +961,12 @@ impl PopupWire {
                 }
             }));
         let list_rect = self.clone();
-        let popup = popup.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, _| {
+        let popup = popup.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
             let mem = (list_rect.state)(s.reborrow());
             if mem.list_rect != Some(rect) {
                 mem.list_rect = Some(rect);
+            } else {
+                tx.live_only();
             }
         }));
         // The list leaves the window together with its field.
@@ -1491,10 +1500,11 @@ impl<'a> Autocomplete<'a> {
                 false
             }));
         }
+        let is_open = state.open;
         let mut box_el = wire.watch_visibility(
             field_box(row(), k, radius, invalid)
                 .key(anchor.clone())
-                .on_layout_handler(measure_field(Rc::clone(&measure), self.body.place.anchor.clone()))
+                .on_layout_handler(measure_field(Rc::clone(&measure), self.body.place.anchor.clone(), is_open))
                 .child(input.shrink()),
         );
         box_el = match self.body.width {
@@ -2112,7 +2122,9 @@ impl<'a> Combobox<'a> {
         let field_key = format!("{}-field", self.key);
         let access = Rc::clone(&self.access);
         let anchor_place = self.body.place.anchor.clone();
-        let measure = move |e: El| e.on_layout_handler(measure_field(Rc::clone(&access), anchor_place.clone()));
+        let is_open = state.open;
+        let measure =
+            move |e: El| e.on_layout_handler(measure_field(Rc::clone(&access), anchor_place.clone(), is_open));
         let trigger = match self.trigger {
             TriggerKind::Input => {
                 self.build_input_trigger(&wire, state, k, &anchor, &field_key, current_idx.is_some(), invalid, &measure)
@@ -2796,22 +2808,36 @@ impl ValueText {
 }
 
 /// The layout handler of a field. It records the field's box and width. For an element anchor, it also reads that element's width.
-fn measure_field(measure: Lens<SuggestState>, anchor: Option<Anchor>) -> LayoutHandler {
+fn measure_field(measure: Lens<SuggestState>, anchor: Option<Anchor>, open: bool) -> LayoutHandler {
     let element = match anchor {
         Some(Anchor::Key(key)) => Some(key),
         _ => None,
     };
     LayoutHandler::from_erased(move |mut s, rect, tx| {
-        {
+        let changed = {
             let mem = (measure)(s.reborrow());
+            let width_changed = (mem.width - rect[2]).abs() > 0.01;
+            let rect_changed = mem.anchor_rect != Some(rect);
             mem.width = rect[2];
             mem.anchor_rect = Some(rect);
+            width_changed || rect_changed
+        };
+        if !open || !changed {
+            tx.live_only();
         }
         if let Some(element) = &element {
             let measure = Rc::clone(&measure);
-            tx.read_layout_erased(element.clone(), move |mut s, rect, _| {
+            tx.read_layout_erased(element.clone(), move |mut s, rect, tx| {
+                let mut w_changed = false;
                 if let Some([_, _, w, _]) = rect {
-                    (measure)(s.reborrow()).anchor_width = w;
+                    let mem = (measure)(s.reborrow());
+                    if (mem.anchor_width - w).abs() > 0.01 {
+                        mem.anchor_width = w;
+                        w_changed = true;
+                    }
+                }
+                if !open || !w_changed {
+                    tx.live_only();
                 }
             });
         }

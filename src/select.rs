@@ -965,13 +965,15 @@ impl<'a> Select<'a> {
         let over = wiring.clone();
         trigger = trigger.on_hover_change_handler(BoolHandler::from_erased(move |mut s, on, tx| {
             let mut changed = false;
+            let mut active = false;
             over.set_mem(s.reborrow(), |mem| {
+                active = mem.active;
                 if !mem.active && mem.over_trigger != on {
                     mem.over_trigger = on;
                     changed = true;
                 }
             });
-            if !changed {
+            if !open || active || !changed {
                 tx.live_only();
             }
         }));
@@ -1002,15 +1004,17 @@ impl<'a> Select<'a> {
         }
         if self.ui.is_some() {
             let measure = wiring.clone();
+            let is_open = open;
             trigger = trigger.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect, tx| {
+                let mut changed = false;
                 if let Some(ui) = &measure.ui {
                     let mem = (ui)(s.reborrow()).selects.entry(measure.key.clone()).or_default();
                     if mem.anchor != Some(rect) {
                         mem.anchor = Some(rect);
-                    } else {
-                        tx.live_only();
+                        changed = true;
                     }
-                } else {
+                }
+                if !is_open || !changed {
                     tx.live_only();
                 }
             }));
@@ -1024,20 +1028,23 @@ impl<'a> Select<'a> {
         let mut anchor = row().key(anchor_key.clone()).child(trigger);
         if let (Some(Anchor::Key(element)), Some(ui)) = (&self.anchor, wiring.ui.clone()) {
             let (element, key) = (element.clone(), wiring.key.clone());
+            let is_open = open;
             anchor = anchor.on_layout_any(move |_, tx| {
                 let (ui, key) = (Rc::clone(&ui), key.clone());
                 tx.read_layout_erased(element.clone(), move |mut s, rect, tx| {
+                    let mut changed = false;
                     if let Some(r) = rect {
                         let mem = (ui)(s.reborrow()).selects.entry(key.clone()).or_default();
                         if mem.element != Some(r) {
                             mem.element = Some(r);
-                        } else {
-                            tx.live_only();
+                            changed = true;
                         }
-                    } else {
+                    }
+                    if !is_open || !changed {
                         tx.live_only();
                     }
                 });
+                tx.live_only();
             });
         }
 

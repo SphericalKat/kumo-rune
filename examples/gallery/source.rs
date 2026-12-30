@@ -8,7 +8,7 @@
 //! data of the page that the code names. A reader can paste it into a `view` function that has `s`, `k` and `layer`.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use crate::pages;
@@ -33,14 +33,29 @@ const GALLERY_FIELDS: [(&str, &str, &str); 7] = [
 /// Where the types of those fields come from.
 const GALLERY_IMPORTS: &str = "use std::cell::Cell;\nuse kumo_rune::{DateValue, ThemeFamily, Ui};\n";
 
+const MAX_CACHED_PAGES: usize = 8;
+
 thread_local! {
-    static PAGES: RefCell<HashMap<&'static str, Rc<Snippets>>> = RefCell::default();
+    static PAGES: RefCell<VecDeque<(&'static str, Rc<Snippets>)>> = RefCell::default();
 }
 
 /// The code of every demo on the page `slug`, by the demo's title.
 pub fn of(slug: &str) -> Rc<Snippets> {
     let Some((_, slug, _)) = pages::PAGES.iter().find(|page| page.1 == slug) else { return Rc::default() };
-    PAGES.with_borrow_mut(|all| all.entry(slug).or_insert_with(|| Rc::new(cut(slug, pages::source(slug)))).clone())
+    PAGES.with_borrow_mut(|all| {
+        if let Some(pos) = all.iter().position(|(k, _)| *k == *slug) {
+            let entry = all.remove(pos).unwrap();
+            let rc = Rc::clone(&entry.1);
+            all.push_back(entry);
+            return rc;
+        }
+        let rc = Rc::new(cut(slug, pages::source(slug)));
+        if all.len() >= MAX_CACHED_PAGES {
+            all.pop_front();
+        }
+        all.push_back((slug, Rc::clone(&rc)));
+        rc
+    })
 }
 
 /// The names that the parts use for a page's demos: the titles, with a number after one that comes again.
@@ -56,7 +71,7 @@ pub fn names(titles: impl IntoIterator<Item = &'static str>) -> Vec<String> {
 
 /// Stops when a demo has no code, or when code has no demo. `GALLERY_CHECK=1` prints the result and leaves,
 /// `GALLERY_CHECK=all` prints every snippet too.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub fn check(s: &crate::State) {
     let asked = std::env::var("GALLERY_CHECK").ok();
     let (mut shown, mut wrong) = (0, Vec::new());
@@ -78,7 +93,7 @@ pub fn check(s: &crate::State) {
             }
         }
     }
-    if asked.is_some() {
+    if !cfg!(test) && asked.is_some() {
         println!("--- result\n{shown} demos with code\n{}", wrong.join("\n"));
         std::process::exit(!wrong.is_empty() as i32);
     }

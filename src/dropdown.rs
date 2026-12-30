@@ -655,25 +655,34 @@ impl<'a> Dropdown<'a> {
                 move |_, tx| {
                     let (lens, key, bounds) = (Rc::clone(&bl), bk.clone(), bb.clone());
                     tx.read_layout_erased(bounds, move |s, rect, tx| {
+                        let mut changed = false;
                         if let Some(r) = rect {
                             let slot = &mut (lens)(s).menus.entry(key.clone()).or_default().window;
                             if *slot != Some((r[2], r[3])) {
                                 *slot = Some((r[2], r[3]));
-                                return;
+                                changed = true;
                             }
                         }
-                        tx.live_only();
+                        if !open || !changed {
+                            tx.live_only();
+                        }
                     });
+                    tx.live_only();
                 },
             ));
         }
 
         let mut trig = trigger.into_trigger(k).focusable(true).press_on_down().press_on_return();
+        let wants_open = self.open;
         let visibility = {
             let (lens, key) = (Rc::clone(&lens), key.clone());
             BoolHandler::from_erased(move |s, on, tx| {
-                lens(s).set_visible(&key, on);
-                tx.request_poll();
+                let ui = lens(s);
+                let active = wants_open || ui.menus.get(&key).is_some_and(|m| m.hover.opened);
+                let changed = ui.set_visible(&key, on);
+                if !(active && changed) {
+                    tx.live_only();
+                }
             })
         };
         trig = pass_focus_on(trig.on_visible_handler(visibility), self.ui);
@@ -684,19 +693,23 @@ impl<'a> Dropdown<'a> {
             tx.read_layout_erased(anchor.clone(), {
                 let (lens, key) = (Rc::clone(&lens), key.clone());
                 move |s, rect, tx| {
+                    let mut changed = false;
                     if let Some(r) = rect {
                         let slot = &mut (lens)(s).menus.entry(key.clone()).or_default().trigger_rect;
                         if *slot != Some(r) {
                             *slot = Some(r);
-                            return;
+                            changed = true;
                         }
                     }
-                    tx.live_only();
+                    if !open || !changed {
+                        tx.live_only();
+                    }
                 }
             });
             if let Some(target) = &target {
-                track_anchor(target, &lens, &key, &anchor, tx, |m| &mut m.anchor_rect);
+                track_anchor(target, &lens, &key, &anchor, open, tx, |m| &mut m.anchor_rect);
             }
+            tx.live_only();
         });
 
         let w = MenuBuild {
@@ -802,11 +815,20 @@ impl<'a> Dropdown<'a> {
             let (sl, sk, sc) = (Rc::clone(&lens), key.clone(), content_key.clone());
             surface = surface.on_layout_any(move |_, tx| {
                 let (lens, key, content) = (Rc::clone(&sl), sk.clone(), sc.clone());
-                tx.read_layout_erased(content, move |s, rect, _| {
+                tx.read_layout_erased(content, move |s, rect, tx| {
+                    let mut changed = false;
                     if let Some(r) = rect {
-                        (lens)(s).menus.entry(key.clone()).or_default().popup_rect = Some(r);
+                        let mem = (lens)(s).menus.entry(key.clone()).or_default();
+                        if mem.popup_rect != Some(r) {
+                            mem.popup_rect = Some(r);
+                            changed = true;
+                        }
+                    }
+                    if !changed {
+                        tx.live_only();
                     }
                 });
+                tx.live_only();
             });
             let (ox, oy) = origin(side, align, self.side_offset, w_est, h_est);
             surface = popup_motion(surface.origin(ox, oy), 0.95, enter, exit);
@@ -1392,11 +1414,20 @@ fn build_rows(
                 let (rl, rk, rkey, rid) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), id.clone());
                 e = e.on_layout_any(move |_, tx| {
                     let (lens, key, element, id) = (Rc::clone(&rl), rk.clone(), rkey.clone(), rid.clone());
-                    tx.read_layout_erased(element, move |s, rect, _| {
+                    tx.read_layout_erased(element, move |s, rect, tx| {
+                        let mut changed = false;
                         if let Some(r) = rect {
-                            (lens)(s).menus.entry(key.clone()).or_default().sub_rects.insert(id, r);
+                            let rects = &mut (lens)(s).menus.entry(key.clone()).or_default().sub_rects;
+                            if rects.get(&id) != Some(&r) {
+                                rects.insert(id, r);
+                                changed = true;
+                            }
+                        }
+                        if !changed {
+                            tx.live_only();
                         }
                     });
+                    tx.live_only();
                 });
                 let sub_host = format!("{}-sub-{id}", ctx.top_key);
                 let curve = Curve::tween_proportional(POPUP, EASE);
@@ -1547,17 +1578,26 @@ fn submenu_popup(
         let (lens, key) = (Rc::clone(&lens), key.clone());
         tx.read_layout_erased(content.clone(), {
             let (lens, key) = (Rc::clone(&lens), key.clone());
-            move |s, rect, _| {
+            move |s, rect, tx| {
+                let mut changed = false;
                 if let Some(mut r) = rect {
                     r[0] += dx;
                     r[1] += dy;
-                    lens(s).menus.entry(key).or_default().sub.panel = Some((r, side));
+                    let slot = &mut lens(s).menus.entry(key).or_default().sub.panel;
+                    if *slot != Some((r, side)) {
+                        *slot = Some((r, side));
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    tx.live_only();
                 }
             }
         });
         if tracked != Anchor::Key(trigger.clone()) {
-            track_anchor(&tracked, &lens, &key, &trigger, tx, |m| &mut m.sub.anchor_rect);
+            track_anchor(&tracked, &lens, &key, &trigger, true, tx, |m| &mut m.sub.anchor_rect);
         }
+        tx.live_only();
     });
     let panel = anchored_to(&FloatingPlacement::new(placement).gap(gap).margin(5.0), surface, &target);
     sub_layers.push(panel);
@@ -1577,20 +1617,36 @@ fn track_anchor(
     lens: &Lens<Ui>,
     key: &str,
     trigger: &str,
+    open: bool,
     tx: &mut Tx,
     slot: fn(&mut MenuMemory) -> &mut Option<[f32; 4]>,
 ) {
     let (lens, key) = (Rc::clone(lens), key.to_owned());
     match target {
-        Anchor::Key(other) => tx.read_layout_erased(other.clone(), move |s, rect, _| {
+        Anchor::Key(other) => tx.read_layout_erased(other.clone(), move |s, rect, tx| {
+            let mut changed = false;
             if let Some(r) = rect {
-                *slot(lens(s).menus.entry(key.clone()).or_default()) = Some(r);
+                let dst = slot(lens(s).menus.entry(key.clone()).or_default());
+                if *dst != Some(r) {
+                    *dst = Some(r);
+                    changed = true;
+                }
+            }
+            if !open || !changed {
+                tx.live_only();
             }
         }),
         Anchor::Rect(rect) => {
             let rect = *rect;
-            tx.read_layout_erased(trigger.to_owned(), move |s, _, _| {
-                *slot(lens(s).menus.entry(key.clone()).or_default()) = Some(rect);
+            tx.read_layout_erased(trigger.to_owned(), move |s, _, tx| {
+                let dst = slot(lens(s).menus.entry(key.clone()).or_default());
+                let changed = *dst != Some(rect);
+                if changed {
+                    *dst = Some(rect);
+                }
+                if !open || !changed {
+                    tx.live_only();
+                }
             });
         }
     }

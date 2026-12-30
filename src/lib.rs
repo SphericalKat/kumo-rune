@@ -122,7 +122,10 @@ pub fn root_themed(page: rune::El, layer: Vec<rune::El>, k: &Theme) -> rune::El 
 
 fn root_with_highlight(mut page: rune::El, mut layer: Vec<rune::El>, highlight: rune::Color) -> rune::El {
     base::finish_tree(&mut page, highlight);
-    let page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    let mut page = page.instant_changes().hover_motion_within(rune::Anim::INSTANT, rune::Anim::INSTANT);
+    if page.key_ref().is_none() {
+        page = page.key("kumo-page");
+    }
     let watches = base::prepare_layer(&mut layer, highlight);
     layer.extend(popup::orphans());
     if cfg!(target_arch = "wasm32") {
@@ -451,5 +454,523 @@ mod press_tests {
             let item = LegendItem::small("Requests", k.brand, "42").on_press(|_: &mut TestApp| {}).build(k);
             assert!(item.vis.tracks_press(), "interactive legend item should track press");
         }
+    }
+}
+
+#[cfg(test)]
+mod perf_tests {
+    use super::*;
+    use rune::{Cx, Env, Runtime, ScrollSpec, Spring, col, el, row, text, text_input};
+
+    const DT: f64 = 1.0 / 60.0;
+    // Exceeds Rune's 0.25s LIVE_ONLY_CHECK cooldown so every audited step verifies the view.
+    const AUDIT_DT: f64 = 0.26;
+
+    struct ScrollPerfApp {
+        ui: Ui,
+        select: SelectState,
+        auto: SuggestState,
+        combo: SuggestState,
+        dropdown_open: bool,
+        popover_open: bool,
+    }
+
+    impl ScrollPerfApp {
+        fn new() -> Self {
+            Self {
+                ui: Ui::new(|s: &mut Self| &mut s.ui),
+                select: SelectState::new(),
+                auto: SuggestState::default(),
+                combo: SuggestState::default(),
+                dropdown_open: false,
+                popover_open: false,
+            }
+        }
+    }
+
+    fn drive_poll(rt: &mut Runtime<ScrollPerfApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    fn scroll_perf_view(s: &ScrollPerfApp, _: &mut Cx<ScrollPerfApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let content = col()
+            .w_full()
+            .gap(16.0)
+            .child(el().w_full().h(180.0))
+            .child(Tooltip::new(&s.ui, "tip", "Helpful tooltip").open(true).build(
+                Button::new("Hover me").key("tip-btn").build(k),
+                k,
+                &mut layer,
+            ))
+            .child(
+                Select::new(&s.ui, "sel", &s.select, |s: &mut ScrollPerfApp| &mut s.select)
+                    .placeholder("Pick one")
+                    .option("a", "Alpha")
+                    .build(k, &mut layer),
+            )
+            .child(
+                Autocomplete::new("auto", "Auto", &s.auto, |s: &mut ScrollPerfApp| &mut s.auto)
+                    .options(["One", "Two"])
+                    .build(k, &mut layer),
+            )
+            .child(
+                Combobox::new("combo", "Combo", &s.combo, |s: &mut ScrollPerfApp| &mut s.combo)
+                    .option("a", "Alpha")
+                    .build(k, &mut layer),
+            )
+            .child(
+                Dropdown::new(&s.ui, "dd", "Menu", s.dropdown_open)
+                    .item(DropdownItem::new("Item"))
+                    .on_open_change(|s: &mut ScrollPerfApp, open| s.dropdown_open = open)
+                    .build(Button::new("Open menu"), k, &mut layer),
+            )
+            .child(
+                Popover::new(&s.ui, "pop", s.popover_open)
+                    .content(text("Body"))
+                    .on_open_change(|s: &mut ScrollPerfApp, open| s.popover_open = open)
+                    .build(Button::new("Open popover").build(k), k, &mut layer),
+            )
+            .child(Flow::new(&s.ui, "flow").node("A").node("B").build(k, &mut layer))
+            .child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    fn rect_of<S: 'static>(rt: &Runtime<S>, key: &str) -> [f32; 4] {
+        rt.elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some(key))
+            .unwrap_or_else(|| panic!("missing element key={key:?}"))
+            .rect
+    }
+
+    #[test]
+    fn scroll_with_popups_select_suggest_dropdown_flow_commits_zero_times() {
+        for scale in [1.0f32, 2.0f32] {
+            let mut rt = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, scale));
+            rt.check_live_only(false);
+            for _ in 0..8 {
+                drive_poll(&mut rt, DT);
+            }
+            let commits0 = rt.stats.commits;
+            rt.pointer_move(200.0, 200.0);
+            drive_poll(&mut rt, DT);
+            let commits0 = rt.stats.commits.max(commits0);
+            for _ in 0..8 {
+                rt.wheel(200.0, 200.0, -10.0);
+                drive_poll(&mut rt, DT);
+            }
+            assert_eq!(
+                rt.stats.commits, commits0,
+                "scale={scale}: scrolling with closed controls and an in-bounds open tooltip must not commit the view"
+            );
+
+            // Re-run with the debug live_only auditor enabled and AUDIT_DT spacing so every step runs verification.
+            let mut audit = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, scale));
+            for _ in 0..8 {
+                drive_poll(&mut audit, DT);
+            }
+            audit.pointer_move(200.0, 200.0);
+            drive_poll(&mut audit, AUDIT_DT);
+            for _ in 0..8 {
+                audit.wheel(200.0, 200.0, -10.0);
+                drive_poll(&mut audit, AUDIT_DT);
+            }
+            assert!(
+                audit.live_only_warnings().is_empty(),
+                "scale={scale}: live_only audit reported stale view warnings: {:?}",
+                audit.live_only_warnings()
+            );
+        }
+    }
+
+    #[test]
+    fn open_tooltip_still_flips_when_scrolled_to_top_edge() {
+        let mut rt = Runtime::new(ScrollPerfApp::new(), scroll_perf_view, (400.0, 400.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            drive_poll(&mut rt, DT);
+        }
+        // Scroll the trigger right to the top edge so Side::Top no longer fits.
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 188.0));
+        for _ in 0..8 {
+            drive_poll(&mut rt, DT);
+        }
+        let trigger = rect_of(&rt, "tip-trigger");
+        let panel = rect_of(&rt, "tip-tooltip");
+        assert!(
+            panel[1] >= trigger[1] + trigger[3] - 1.0,
+            "tooltip should flip below trigger when scrolled to top edge (trigger={trigger:?}, panel={panel:?})"
+        );
+    }
+
+    #[test]
+    fn finish_tree_matches_colors_at_once_and_selectable_texts() {
+        let highlight = rune::Color::srgb(0x336699);
+        let animated_inner = text("anim").motion(Spring::smooth(0.2, 0.0));
+        let animated_box = col().animated_changes().child(animated_inner);
+        let plain = text("plain");
+        let pressed = row().on_press(|_: &mut ()| {}).child(text("btn-label"));
+        let hidden = row().unselectable().child(text("no-select"));
+        let input = text_input(&rune::TextEdit::default(), type_::BASE).child(text("in-input"));
+        let mut tree = col().child(plain).child(animated_box).child(pressed).child(hidden).child(input);
+
+        base::finish_tree(&mut tree, highlight);
+        assert_eq!(tree.cold.rare_get().and_then(|r| r.motion), Some(Spring::NONE));
+        let plain_el = &tree.children[0];
+        assert!(plain_el.text.as_ref().is_some_and(|t| t.selectable));
+        assert_eq!(plain_el.cold.rare_get().and_then(|r| r.motion), None);
+
+        let anim_box = &tree.children[1];
+        assert_eq!(anim_box.cold.rare_get().and_then(|r| r.motion), None);
+        let anim_txt = &anim_box.children[0];
+        assert!(anim_txt.text.as_ref().is_some_and(|t| t.selectable));
+        assert_eq!(anim_txt.cold.rare_get().and_then(|r| r.motion), Some(Spring::smooth(0.2, 0.0)));
+
+        let btn_txt = &tree.children[2].children[0];
+        assert!(!btn_txt.text.as_ref().is_some_and(|t| t.selectable));
+        let hidden_txt = &tree.children[3].children[0];
+        assert!(!hidden_txt.text.as_ref().is_some_and(|t| t.selectable));
+        let input_txt = &tree.children[4].children[0];
+        assert!(!input_txt.text.as_ref().is_some_and(|t| t.selectable));
+    }
+
+    struct ChartToastApp {
+        ui: Ui,
+    }
+
+    impl ChartToastApp {
+        fn new() -> Self {
+            Self { ui: Ui::new(|s: &mut Self| &mut s.ui) }
+        }
+    }
+
+    fn drive_poll_generic(rt: &mut Runtime<ChartToastApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    fn chart_toast_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let series = TimeseriesData::new("Requests", k.brand, [[1.0, 10.0], [2.0, 20.0], [3.0, 15.0]]);
+        let slices = vec![PieSlice::new("OK", 70.0), PieSlice::new("Err", 30.0)];
+        toasts(&s.ui, k, &mut layer);
+        let content = col()
+            .w_full()
+            .gap(16.0)
+            .child(el().w_full().h(120.0))
+            .child(TimeseriesChart::new(&s.ui, "ts", [series]).height(180.0).build(k))
+            .child(PieChart::new(&s.ui, "pie", slices).height(180.0).build(k))
+            .child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    #[test]
+    fn scroll_with_charts_and_toasts_commits_zero_times() {
+        for scale in [1.0f32, 2.0f32] {
+            let mut rt = Runtime::new(ChartToastApp::new(), chart_toast_view, (400.0, 400.0), Env::new(true, scale));
+            rt.check_live_only(false);
+            rt.update(|s, tx| {
+                s.ui.toast(Toast::new("Saved"), tx);
+            });
+            // Settle past chart entrance animations (~2s at 60Hz) and toast measurement.
+            for _ in 0..150 {
+                drive_poll_generic(&mut rt, DT);
+            }
+            let commits0 = rt.stats.commits;
+            for _ in 0..8 {
+                rt.wheel(200.0, 200.0, -10.0);
+                drive_poll_generic(&mut rt, DT);
+            }
+            assert_eq!(
+                rt.stats.commits, commits0,
+                "scale={scale}: scrolling with settled charts and a visible toast must not commit the view"
+            );
+
+            // Re-run with the debug live_only auditor enabled and AUDIT_DT spacing so every step runs verification.
+            let mut audit = Runtime::new(ChartToastApp::new(), chart_toast_view, (400.0, 400.0), Env::new(true, scale));
+            audit.update(|s, tx| {
+                s.ui.toast(Toast::new("Saved"), tx);
+            });
+            for _ in 0..150 {
+                drive_poll_generic(&mut audit, DT);
+            }
+            for _ in 0..8 {
+                audit.wheel(200.0, 200.0, -10.0);
+                drive_poll_generic(&mut audit, AUDIT_DT);
+            }
+            assert!(
+                audit.live_only_warnings().is_empty(),
+                "scale={scale}: live_only audit reported stale view warnings: {:?}",
+                audit.live_only_warnings()
+            );
+        }
+    }
+
+    fn layer_dialog_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        LayerDialog::new(&s.ui, "ld", "Edit Worker", text("Body content"), true)
+            .description("Update configuration settings for this worker.")
+            .build(k, &mut layer);
+        root_themed(col().size(400.0, 400.0), layer, k)
+    }
+
+    #[test]
+    fn drawer_and_layer_dialog_steady_layout_commits_zero_times() {
+        for size in [(800.0, 600.0), (390.0, 600.0)] {
+            let mut rt = Runtime::new(ChartToastApp::new(), layer_dialog_view, size, Env::new(true, 1.0));
+            rt.check_live_only(false);
+            for _ in 0..60 {
+                drive_poll_generic(&mut rt, DT);
+            }
+            let commits0 = rt.stats.commits;
+            rt.pointer_move(10.0, 10.0);
+            drive_poll_generic(&mut rt, DT);
+            rt.pointer_move(200.0, 200.0);
+            drive_poll_generic(&mut rt, DT);
+            assert_eq!(
+                rt.stats.commits, commits0,
+                "size={size:?}: steady open LayerDialog must not trigger spurious layout commits"
+            );
+
+            let mut audit = Runtime::new(ChartToastApp::new(), layer_dialog_view, size, Env::new(true, 1.0));
+            for _ in 0..60 {
+                drive_poll_generic(&mut audit, DT);
+            }
+            audit.pointer_move(10.0, 10.0);
+            drive_poll_generic(&mut audit, AUDIT_DT);
+            audit.pointer_move(200.0, 200.0);
+            drive_poll_generic(&mut audit, AUDIT_DT);
+            assert!(
+                audit.live_only_warnings().is_empty(),
+                "size={size:?}: live_only audit reported stale view warnings on LayerDialog: {:?}",
+                audit.live_only_warnings()
+            );
+        }
+    }
+
+    fn flow_canvas_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let flow =
+            Flow::new(&s.ui, "panflow").canvas(true).node("First").node("Second").node("Third").build(k, &mut layer);
+        root_themed(col().size(220.0, 200.0).child(flow), layer, k)
+    }
+
+    #[test]
+    fn flow_canvas_drag_on_second_node_does_not_pan() {
+        let mut rt = Runtime::new(ChartToastApp::new(), flow_canvas_view, (220.0, 200.0), Env::new(true, 1.0));
+        for _ in 0..10 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let node2 = rect_of(&rt, "panflow-node-1");
+        let pan_before = rt.state.ui.flow.get("panflow").map_or((0.0, 0.0), |m| m.pan);
+        // Drag starting on the real post-layout center of node 2 must not pan the canvas.
+        let sx = node2[0] + node2[2] * 0.5;
+        let sy = node2[1] + node2[3] * 0.5;
+        rt.pointer_down(sx, sy);
+        rt.frame(DT);
+        rt.pointer_move(sx - 10.0, sy);
+        rt.frame(DT);
+        rt.pointer_move(sx - 60.0, sy);
+        rt.frame(DT);
+        rt.pointer_up(sx - 60.0, sy);
+        drive_poll_generic(&mut rt, DT);
+        let pan_after_node = rt.state.ui.flow.get("panflow").map_or((0.0, 0.0), |m| m.pan);
+        assert_eq!(pan_after_node, pan_before, "dragging on node 2 must select text, not pan the canvas");
+
+        // Dragging on empty canvas (top margin above nodes) past the 3px slop threshold must pan.
+        rt.pointer_down(180.0, 6.0);
+        rt.frame(DT);
+        rt.pointer_move(170.0, 6.0);
+        rt.frame(DT);
+        rt.pointer_move(110.0, 6.0);
+        rt.frame(DT);
+        rt.pointer_up(110.0, 6.0);
+        drive_poll_generic(&mut rt, DT);
+        let pan_after_canvas = rt.state.ui.flow.get("panflow").map_or((0.0, 0.0), |m| m.pan);
+        assert!(
+            pan_after_canvas.0 < pan_before.0 - 5.0,
+            "dragging empty canvas should pan horizontally (before={pan_before:?}, after={pan_after_canvas:?})"
+        );
+    }
+
+    fn flow_anchor_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let tall = col().child(el().w(60.0).h(80.0));
+        let anchored = FlowNode::custom(col().key("anchored-node").w(80.0).h(60.0).child(el().h(36.0)))
+            .anchor(FlowAnchor::new(el().key("anchor-dot").w(12.0).h(12.0)));
+        let flow = Flow::new(&s.ui, "ancflow")
+            .orientation(FlowOrientation::Horizontal)
+            .node("Start")
+            .parallel(FlowParallel::new().node_with(FlowNode::el(tall)).node_with(anchored))
+            .node("End")
+            .build(k, &mut layer);
+        let content = col().w_full().child(el().w_full().h(120.0)).child(flow).child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(500.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    #[test]
+    fn flow_parallel_anchor_connectors_align_after_layout() {
+        let mut rt = Runtime::new(ChartToastApp::new(), flow_anchor_view, (500.0, 400.0), Env::new(true, 1.0));
+        for _ in 0..12 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let node_rect = rect_of(&rt, "anchored-node");
+        let anchor_rect = rect_of(&rt, "anchor-dot");
+        let expected_local_y = anchor_rect[1] + anchor_rect[3] * 0.5 - node_rect[1];
+        let mem = rt.state.ui.flow.get("ancflow").expect("flow memory");
+        let stored_y = *mem.anchors.get(&("2".to_owned(), 0)).expect("stored start anchor");
+        assert!(
+            (stored_y - expected_local_y).abs() <= 0.5,
+            "stored anchor local_y ({stored_y}) must match anchor center relative to node ({expected_local_y})"
+        );
+        rt.check_live_only(false);
+        let commits0 = rt.stats.commits;
+        for _ in 0..6 {
+            rt.wheel(250.0, 200.0, -10.0);
+            drive_poll_generic(&mut rt, DT);
+        }
+        assert_eq!(rt.stats.commits, commits0, "scrolling flow with anchors must commit zero times");
+
+        let mut audit = Runtime::new(ChartToastApp::new(), flow_anchor_view, (500.0, 400.0), Env::new(true, 1.0));
+        for _ in 0..12 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        for _ in 0..6 {
+            audit.wheel(250.0, 200.0, -10.0);
+            drive_poll_generic(&mut audit, AUDIT_DT);
+        }
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings on flow anchors: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    struct PopupReopenApp {
+        ui: Ui,
+        open: bool,
+    }
+
+    fn drive_poll_reopen(rt: &mut Runtime<PopupReopenApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    fn popup_reopen_view(s: &PopupReopenApp, _: &mut Cx<PopupReopenApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let pop = Popover::new(&s.ui, "repop", s.open)
+            .side(rune::Side::Top)
+            .content(el().w(120.0).h(80.0).child(text("Popover body")))
+            .on_open_change(|s: &mut PopupReopenApp, open| s.open = open)
+            .build(Button::new("Toggle").key("repop-btn").build(k), k, &mut layer);
+        let content = col().w_full().child(el().w_full().h(200.0)).child(pop).child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    #[test]
+    fn popover_reopen_after_scroll_updates_placement_on_first_frame() {
+        let mut rt = Runtime::new(
+            PopupReopenApp { ui: Ui::new(|s: &mut PopupReopenApp| &mut s.ui), open: true },
+            popup_reopen_view,
+            (400.0, 400.0),
+            Env::new(true, 1.0),
+        );
+        // Scroll so trigger sits near the top edge (y ~= 20): Side::Top does not fit, flips below.
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 180.0));
+        for _ in 0..8 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        let trigger1 = rect_of(&rt, "repop-trigger");
+        let panel1 = rect_of(&rt, "repop-content");
+        assert!(panel1[1] >= trigger1[1] + trigger1[3] - 1.0, "expected initial flip below trigger");
+
+        // Close and wait for exit animation + unmount.
+        rt.update(|s, _| s.open = false);
+        for _ in 0..30 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        assert!(
+            rt.state.ui.popups.arrow("repop").is_none(),
+            "unmounted popover must clear stale arrow/shift placement"
+        );
+
+        // Scroll back up so there is plenty of room above (trigger at y ~= 200).
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 0.0));
+        for _ in 0..4 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        // Re-open and check Frame 1 placement immediately after the open commit.
+        rt.update(|s, _| s.open = true);
+        rt.frame(DT);
+        let trigger2 = rect_of(&rt, "repop-trigger");
+        let panel2 = rect_of(&rt, "repop-content");
+        assert!(
+            panel2[1] + panel2[3] <= trigger2[1] + 1.0,
+            "re-opened popover must land above trigger on Frame 1 (trigger={trigger2:?}, panel={panel2:?})"
+        );
+    }
+
+    fn dropdown_scroll_view(s: &PopupReopenApp, _: &mut Cx<PopupReopenApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let dd = Dropdown::new(&s.ui, "dd", "Menu", s.open)
+            .item(DropdownItem::new("Alpha"))
+            .on_open_change(|s: &mut PopupReopenApp, open| s.open = open)
+            .build(Button::new("Open").key("dd-btn"), k, &mut layer);
+        let content = col().w_full().child(el().w_full().h(200.0)).child(dd).child(el().w_full().h(900.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    #[test]
+    fn open_dropdown_scrolled_out_and_back_in_reappears() {
+        let mut rt = Runtime::new(
+            PopupReopenApp { ui: Ui::new(|s: &mut PopupReopenApp| &mut s.ui), open: true },
+            dropdown_scroll_view,
+            (400.0, 400.0),
+            Env::new(true, 1.0),
+        );
+        for _ in 0..8 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        assert!(
+            rt.elements().iter().any(|e| e.key.as_deref() == Some("dd-content")),
+            "dropdown should be visible initially"
+        );
+        // Scroll trigger completely out of view.
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 500.0));
+        for _ in 0..8 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        assert!(
+            !rt.elements().iter().any(|e| e.key.as_deref() == Some("dd-content")),
+            "dropdown should hide while trigger is scrolled out of view"
+        );
+        // Scroll trigger back into view.
+        rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 0.0));
+        for _ in 0..8 {
+            drive_poll_reopen(&mut rt, DT);
+        }
+        assert!(
+            rt.elements().iter().any(|e| e.key.as_deref() == Some("dd-content")),
+            "dropdown should reappear once its trigger scrolls back into view"
+        );
     }
 }

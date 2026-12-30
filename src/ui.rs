@@ -58,8 +58,6 @@ pub struct Ui {
     pub(crate) tabs: HashMap<String, TabScroll>,
     /// Measured node sizes and canvas state for each [`crate::Flow`].
     pub(crate) flow: HashMap<String, crate::flow::FlowMemory>,
-    /// Whether a trigger scrolled in or out of view since the last poll.
-    visibility_dirty: bool,
     /// The window's logical clock at the last poll.
     pub(crate) now: f64,
     /// Per-chart layout size, hover target and running animation.
@@ -145,6 +143,7 @@ pub(crate) struct ChartMemory {
     pub width: f32,
     pub height: f32,
     pub origin: [f32; 2],
+    pub committed_edge: [f32; 2],
     /// When the entrance began, how long it takes, and when the chart stops redrawing for it.
     pub started: Cell<Option<f64>>,
     pub duration: Cell<f64>,
@@ -334,21 +333,31 @@ impl ChartMemory {
     }
 
     /// Remembers where the chart lies. As ECharts does, it counts its size in whole points.
-    /// Returns whether the stored geometry changed.
+    /// Returns whether the stored geometry changed in a way that affects view output.
     pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) -> bool {
+        let was_mounted = self.mounted;
         self.mounted = true;
         let next_w = w.round();
         let next_h = h.round();
-        let changed = self.origin != [x, y] || self.width != next_w || self.height != next_h;
+        let new_edge = [x, y].map(crate::base::to_pixel_edge);
+        let edge_changed = (self.committed_edge[0] - new_edge[0]).abs() > 0.001
+            || (self.committed_edge[1] - new_edge[1]).abs() > 0.001;
+        let tooltip_active = self.hover.get().is_some() || self.stale.get().is_some();
+        let origin_changed = tooltip_active && self.origin != [x, y];
+        let size_changed = self.width != next_w || self.height != next_h;
         self.origin = [x, y];
         self.width = next_w;
         self.height = next_h;
+        let changed = !was_mounted || size_changed || edge_changed || origin_changed;
+        if changed {
+            self.committed_edge = new_edge;
+        }
         changed
     }
 
     /// The box that holds what the chart draws. A browser puts a canvas on whole pixels of the screen.
     pub(crate) fn canvas(&self) -> El {
-        let [x, y] = self.origin.map(crate::base::to_pixel_edge);
+        let [x, y] = self.committed_edge;
         el().key("canvas").absolute(x, y).w(self.width).h(self.height)
     }
 
@@ -745,7 +754,6 @@ impl Ui {
             timers: Vec::new(),
             tabs: HashMap::new(),
             flow: HashMap::new(),
-            visibility_dirty: false,
             now: 0.0,
             charts: HashMap::new(),
             menus: HashMap::new(),
@@ -757,13 +765,15 @@ impl Ui {
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
-        let mut changed = crate::base::set_screen_scale(tx.scale());
+        let scale_changed = crate::base::set_screen_scale(tx.scale());
+        if scale_changed {
+            for chart in self.charts.values_mut() {
+                chart.committed_edge = chart.origin.map(crate::base::to_pixel_edge);
+            }
+        }
+        let mut changed = scale_changed;
         changed |= self.popups.tick(clock, &self.invisible, tx);
         changed |= dropdown::poll(&mut self.menus, clock, tx);
-        if self.visibility_dirty {
-            self.visibility_dirty = false;
-            changed = true;
-        }
         changed |= toast::poll(self, clock, tx);
         changed |= crate::code::poll(tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
@@ -1039,11 +1049,7 @@ impl Ui {
     }
 
     pub(crate) fn set_visible(&mut self, key: &str, on: bool) -> bool {
-        let changed = if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) };
-        if changed {
-            self.visibility_dirty = true;
-        }
-        changed
+        if on { self.invisible.remove(key) } else { self.invisible.insert(key.to_owned()) }
     }
 
     /// Whether the dialog's description is condensed.
@@ -1110,7 +1116,7 @@ impl Ui {
         self.dialogs.panel.get(key).copied()
     }
 
-    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) {
+    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) -> bool {
         let same = self.dialogs.panel.get(key).is_some_and(|old| {
             (old[0] - rect[0]).abs() < 0.01
                 && (old[1] - rect[1]).abs() < 0.01
@@ -1120,6 +1126,7 @@ impl Ui {
         if !same {
             self.dialogs.panel.insert(key.to_owned(), rect);
         }
+        !same
     }
 
     /// Records that the panel of the dialog `key` is on screen, for as long as it is. It opens in `seconds`.

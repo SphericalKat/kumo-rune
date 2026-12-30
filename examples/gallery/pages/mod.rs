@@ -123,9 +123,12 @@ pub const SHARED: &str = include_str!("mod.rs");
 
 /// Runs the timers of the demos.
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
+    let is_select = s.page.as_deref() == Some("select");
+    let is_artifacts = s.page.as_deref() == Some("artifacts");
+    let is_maps = s.page.as_deref() == Some("maps");
     toast::poll(s, clock, tx)
-        | (s.page.as_deref() == Some("select") && select::poll(s, clock, tx))
-        | (s.page.as_deref() == Some("artifacts") && artifacts::poll(s, clock, tx))
+        | (is_select && select::poll(s, clock, tx))
+        | (is_artifacts && artifacts::poll(s, clock, tx))
         | s.pages.command_palette.poll(clock)
-        | s.pages.maps.poll(clock, tx)
+        | (is_maps && s.pages.maps.poll(clock, tx))
 }

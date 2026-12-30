@@ -239,8 +239,9 @@ pub(crate) fn screen_scale() -> f32 {
 
 /// The way from this place to the nearest pixel edge of the screen.
 pub(crate) fn to_pixel_edge(place: f32) -> f32 {
-    let scale = SCREEN_SCALE.get();
-    (place * scale).round() / scale - place
+    let scale = f64::from(SCREEN_SCALE.get());
+    let p = f64::from(place);
+    ((p * scale).round() / scale - p) as f32
 }
 
 /// The width of one pixel of the screen, in points.
@@ -261,8 +262,8 @@ pub(crate) fn quarter_pixel(place: f32) -> f32 {
 }
 
 /// A place in the window, rounded to the pixels of the screen as Floating UI does it: halves go down and right.
-pub(crate) fn whole_place(points: f32) -> f32 {
-    let scale = SCREEN_SCALE.get();
+pub(crate) fn whole_place(points: f64) -> f64 {
+    let scale = f64::from(SCREEN_SCALE.get());
     (points * scale + 0.5).floor() / scale
 }
 

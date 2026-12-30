@@ -399,7 +399,9 @@ const SCENES: &[Scene] = popup_scenes!(
 
 fn main() {
     #[cfg(debug_assertions)]
-    source::check(&init());
+    if std::env::var_os("GALLERY_CHECK").is_some() {
+        source::check(&init());
+    }
     use_browser_svg_font();
     App::new(AppSpec::<State> {
         fonts: type_::FONTS,
@@ -419,6 +421,16 @@ fn main() {
     .srgb_blend(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_gallery_demos_have_matching_code() {
+        source::check(&init());
+    }
 }
 
 /// SVG text without a named font is Arial in a browser. Keeps Rune's default when Arial is not installed.

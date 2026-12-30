@@ -687,10 +687,12 @@ impl<'a> LayerDialog<'a> {
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             let text = col().w_full().pt(4.0).child(d);
             let clip = col().key(clip_key).w_full().clip_y().frame_motion(Anim::INSTANT).child(text).on_layout_handler(
-                LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
+                LayoutHandler::from_erased(move |mut s, rect: [f32; 4], tx: &mut Tx| {
                     let ui = lens(s.reborrow());
                     if !ui.condensed(&key) && rect[3] > ui.desc_h(&key) + 0.01 {
                         ui.set_desc_h(&key, rect[3]);
+                    } else {
+                        tx.live_only();
                     }
                 }),
             );
@@ -937,8 +939,10 @@ impl<'a> LayerDialog<'a> {
             }
         };
         let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-        let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], _tx: &mut Tx| {
-            lens(s.reborrow()).set_panel_rect(&key, rect);
+        let card = card.on_layout_handler(LayoutHandler::from_erased(move |mut s, rect: [f32; 4], tx: &mut Tx| {
+            if !lens(s.reborrow()).set_panel_rect(&key, rect) {
+                tx.live_only();
+            }
         }));
         let card = self.ui.watch_dialog(&self.key, card, if desktop { 0.2 } else { 0.45 }, DRAWER);
         mount_with(

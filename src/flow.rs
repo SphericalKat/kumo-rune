@@ -50,7 +50,7 @@ pub enum FlowParallelAlign {
 pub(crate) struct FlowMemory {
     pub(crate) nodes: HashMap<String, FlowMeasure>,
     pub(crate) node_rects: HashMap<String, [f32; 4]>,
-    pub(crate) anchors: HashMap<(String, u8), [f32; 4]>,
+    pub(crate) anchors: HashMap<(String, u8), f32>,
     pub(crate) wrapper: Option<[f32; 4]>,
     pub(crate) pan: (f32, f32),
     pub(crate) panning: bool,
@@ -386,40 +386,18 @@ impl<'a> Flow<'a> {
         let pan_y = mem.pan.1.clamp(bounds_y.min(0.0), 0.0);
         let can_pan = self.canvas && (bounds_x < 0.0 || bounds_y < 0.0);
 
-        if let Some(wrapper) = mem.wrapper {
-            let border = self.border.map_or(0.0, |(width, _)| width);
-            let content_y = wrapper[1] + border + self.pad_y;
-            for (id, node) in &nodes {
-                let py = positions.get(id).map_or(0.0, |p| p.1);
-                let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
-                let has_end = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::End));
-                let start = if has_start {
-                    mem.anchors.get(&(id.clone(), 0)).map(|r| r[1] + r[3] / 2.0 - content_y - py)
-                } else {
-                    None
-                };
-                let end = if has_end {
-                    mem.anchors.get(&(id.clone(), 1)).map(|r| r[1] + r[3] / 2.0 - content_y - py)
-                } else {
-                    None
-                };
-                if let Some(m) = measured.get_mut(id) {
-                    m.start = start;
-                    m.end = end;
-                }
+        for (id, node) in &nodes {
+            let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
+            let has_end = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::End));
+            let start = if has_start { mem.anchors.get(&(id.clone(), 0)).copied() } else { None };
+            let end = if has_end { mem.anchors.get(&(id.clone(), 1)).copied() } else { None };
+            if let Some(m) = measured.get_mut(id) {
+                m.start = start;
+                m.end = end;
             }
         }
-        let mut node_rects_hits = Vec::new();
-        if self.canvas
-            && let Some([wx, wy, _, _]) = mem.wrapper
-        {
-            let current_ids: HashSet<&str> = nodes.iter().map(|(id, _)| id.as_str()).collect();
-            for (id, rect) in &mem.node_rects {
-                if current_ids.contains(id.as_str()) {
-                    node_rects_hits.push([rect[0] - wx + pan_x, rect[1] - wy + pan_y, rect[2], rect[3]]);
-                }
-            }
-        }
+        let current_ids: Rc<HashSet<String>> =
+            if self.canvas { Rc::new(nodes.iter().map(|(id, _)| id.clone()).collect()) } else { Rc::default() };
         let mut node_els = Vec::with_capacity(nodes.len());
         for (id, node) in nodes {
             let (x, y) = positions.get(&id).copied().unwrap_or((0.0, 0.0));
@@ -519,8 +497,10 @@ impl<'a> Flow<'a> {
             let overflow = {
                 let ui = lens(s.reborrow());
                 let mem = ui.flow.entry(key.clone()).or_default();
-                if mem.wrapper != Some(rect) {
-                    mem.wrapper = Some(rect);
+                let size_changed =
+                    mem.wrapper.is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01);
+                mem.wrapper = Some(rect);
+                if size_changed {
                     rebuild = true;
                 }
                 if canvas {
@@ -554,19 +534,30 @@ impl<'a> Flow<'a> {
                     tx.live_only();
                 }
             }));
-            let node_hits = node_rects_hits;
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let start_pan = (pan_x, pan_y);
             // Behind the nodes, not around them: Rune gives a drag to the element around a text, which then cannot be selected.
             let ground = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
             let ground =
                 ground.on_drag_handler(DragHandler::from_erased(move |s, drag: &mut Drag, tx| match drag.phase {
                     Phase::Down => {
-                        let hit = node_hits.iter().any(|r| {
-                            drag.start_x >= r[0]
-                                && drag.start_x <= r[0] + r[2]
-                                && drag.start_y >= r[1]
-                                && drag.start_y <= r[1] + r[3]
+                        let ui = lens(s);
+                        let (hit, start_pan) = ui.flow.get(&key).map_or((false, (0.0, 0.0)), |mem| {
+                            let pan =
+                                (mem.pan.0.clamp(bounds_x.min(0.0), 0.0), mem.pan.1.clamp(bounds_y.min(0.0), 0.0));
+                            let hit = mem.wrapper.is_some_and(|[wx, wy, _, _]| {
+                                mem.node_rects.iter().any(|(id, r)| {
+                                    if !current_ids.contains(id) {
+                                        return false;
+                                    }
+                                    let rx = r[0] - wx + pan.0;
+                                    let ry = r[1] - wy + pan.1;
+                                    drag.start_x >= rx
+                                        && drag.start_x <= rx + r[2]
+                                        && drag.start_y >= ry
+                                        && drag.start_y <= ry + r[3]
+                                })
+                            });
+                            (hit, pan)
                         });
                         if hit {
                             drag.data = 1.0;
@@ -774,6 +765,10 @@ fn measure_nodes(nodes: &[(String, FlowNode)], mem: &FlowMemory) -> HashMap<Stri
 fn build_node(node: FlowNode, id: &str, ui: &Ui, key: &str, k: &Theme) -> El {
     let FlowNode { content, disabled: _, anchors } = node;
     let custom = matches!(content, NodeContent::Custom(_));
+    let node_key = match &content {
+        NodeContent::Custom(c) => c.key_ref().map_or_else(|| format!("{key}-node-{id}"), str::to_owned),
+        _ => format!("{key}-node-{id}"),
+    };
     let mut inner = match content {
         NodeContent::Text(label) => col().child(say(label, FLOW_TEXT, k.text_default)),
         NodeContent::Styled(content) => col().child(content),
@@ -785,15 +780,18 @@ fn build_node(node: FlowNode, id: &str, ui: &Ui, key: &str, k: &Theme) -> El {
             AnchorType::Start => vec![0],
             AnchorType::End => vec![1],
         };
-        let anchor_el = attach_anchor_measure(anchor.content, ui, key, id, slots);
+        let anchor_el = attach_anchor_measure(anchor.content, ui, key, id, &node_key, slots);
         inner = inner.child(anchor_el);
     }
-    let e = if custom {
+    let mut e = if custom {
         inner
     } else {
         let base = col().px(12.0).py(8.0).radius(6.0).fill(k.base);
         ringed(base, 1.0, k.line, SHADOW_SM).child(inner)
     };
+    if e.key_ref().is_none() {
+        e = e.key(node_key);
+    }
     let e = attach_node_measure(e, ui, key, id);
     // The canvas takes drags, but not on a node: there a drag selects text, as in Kumo.
     // `root()` enables text selection across the page for elements without pointer press/drag handlers.
@@ -805,15 +803,14 @@ fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
     el.chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
         let ui = lens(s);
         let mem = ui.flow.entry(key.clone()).or_default();
-        let mut changed = false;
+        let mut changed = !mem.nodes.contains_key(&node_id);
         let entry = mem.nodes.entry(node_id.clone()).or_default();
         if (entry.width - rect[2]).abs() > 0.0001 || (entry.height - rect[3]).abs() > 0.0001 {
             entry.width = rect[2];
             entry.height = rect[3];
             changed = true;
         }
-        if mem.node_rects.get(&node_id) != Some(&rect) {
-            mem.node_rects.insert(node_id.clone(), rect);
+        if mem.node_rects.insert(node_id.clone(), rect).is_none() {
             changed = true;
         }
         if !changed {
@@ -822,22 +819,32 @@ fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
     }))
 }
 
-fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, slots: Vec<u8>) -> El {
-    let (lens, key, node_id) = (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned());
-    el.chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
-        let ui = lens(s);
-        let mem = ui.flow.entry(key.clone()).or_default();
-        let mut changed = false;
-        for slot in &slots {
-            let slot_key = (node_id.clone(), *slot);
-            if mem.anchors.get(&slot_key) != Some(&rect) {
-                mem.anchors.insert(slot_key, rect);
-                changed = true;
+fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, node_key: &str, slots: Vec<u8>) -> El {
+    let (lens, key, node_id, node_key) = (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned(), node_key.to_owned());
+    el.chain_on_layout_handler(LayoutHandler::from_erased(move |_, rect, tx| {
+        let (lens, key, node_id, slots) = (Rc::clone(&lens), key.clone(), node_id.clone(), slots.clone());
+        tx.read_layout_erased(node_key.clone(), move |s, node_rect, tx| {
+            let Some([_, node_y, _, _]) = node_rect else {
+                tx.live_only();
+                return;
+            };
+            let local_y = rect[1] + rect[3] / 2.0 - node_y;
+            let ui = lens(s);
+            let mem = ui.flow.entry(key).or_default();
+            let mut changed = false;
+            for slot in &slots {
+                let slot_key = (node_id.clone(), *slot);
+                let prev = mem.anchors.get(&slot_key).copied();
+                if prev.is_none_or(|old| (old - local_y).abs() > 0.01) {
+                    mem.anchors.insert(slot_key, local_y);
+                    changed = true;
+                }
             }
-        }
-        if !changed {
-            tx.live_only();
-        }
+            if !changed {
+                tx.live_only();
+            }
+        });
+        tx.live_only();
     }))
 }
 

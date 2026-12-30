@@ -1055,8 +1055,9 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
             .pin(None, None, Some(inset), Some(bot))
             .w(stack_w)
             .h(box_h)
-            .on_layout_handler(LayoutHandler::from_erased(move |s, rect, _| {
+            .on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
                 lens_layout(s).toasts.stack_rect = Some(rect);
+                tx.live_only();
             }))
             .on_pointer_move_local_handler(PointerHandler::from_erased(move |mut s, p, tx| {
                 let ui = lens_move(s.reborrow());
@@ -1148,6 +1149,10 @@ pub fn toasts(ui: &Ui, k: &Theme, layer: &mut Vec<El>) {
     let lens_drain = Rc::clone(&ui.lens);
     let stack = stack.chain_on_layout_handler(LayoutHandler::from_erased(move |mut s, _, tx| {
         let pending = std::mem::take(&mut lens_drain(s.reborrow()).toasts.pending_closes);
+        if pending.is_empty() {
+            tx.live_only();
+            return;
+        }
         for close in pending {
             close.call(s.reborrow(), tx);
         }
@@ -1248,6 +1253,7 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
     let mut content = col().key("content").w_full().gap(4.0).pr(24.0).instant_changes().on_layout_handler(
         LayoutHandler::from_erased(move |mut s, rect, tx| {
             let ui = lens_layout(s.reborrow());
+            let mut changed = false;
             if let Some(t) = ui.toasts.items.iter_mut().find(|t| t.key == layout_key) {
                 let h = rect[3] + 24.0;
                 if !t.measured || (t.natural_h - h).abs() > 0.01 {
@@ -1256,7 +1262,11 @@ fn card(item: &ToastItem, ui: &Ui, pin_bottom: f32, stack_w: f32, k: &Theme) -> 
                     t.measured = true;
                     ui.toasts.dirty = true;
                     tx.wake_after(Duration::ZERO);
+                    changed = true;
                 }
+            }
+            if !changed {
+                tx.live_only();
             }
         }),
     );
