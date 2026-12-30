@@ -761,12 +761,8 @@ mod perf_tests {
     fn flow_canvas_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
         let k = Theme::light();
         let mut layer = Vec::new();
-        let flow = Flow::new(&s.ui, "panflow")
-            .canvas(true)
-            .node("First")
-            .node("Second")
-            .node("Third")
-            .build(k, &mut layer);
+        let flow =
+            Flow::new(&s.ui, "panflow").canvas(true).node("First").node("Second").node("Third").build(k, &mut layer);
         root_themed(col().size(220.0, 200.0).child(flow), layer, k)
     }
 
@@ -812,14 +808,8 @@ mod perf_tests {
         let k = Theme::light();
         let mut layer = Vec::new();
         let tall = col().child(el().w(60.0).h(80.0));
-        let anchored = FlowNode::custom(
-            col()
-                .key("anchored-node")
-                .w(80.0)
-                .h(60.0)
-                .child(el().h(36.0)),
-        )
-        .anchor(FlowAnchor::new(el().key("anchor-dot").w(12.0).h(12.0)));
+        let anchored = FlowNode::custom(col().key("anchored-node").w(80.0).h(60.0).child(el().h(36.0)))
+            .anchor(FlowAnchor::new(el().key("anchor-dot").w(12.0).h(12.0)));
         let flow = Flow::new(&s.ui, "ancflow")
             .orientation(FlowOrientation::Horizontal)
             .node("Start")

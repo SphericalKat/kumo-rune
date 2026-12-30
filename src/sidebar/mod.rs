@@ -1011,7 +1011,7 @@ fn build_mobile(
         nav = nav.inert().a11y_hidden();
     } else {
         let (access, scope) = (ctx.access.clone(), ctx.keyed("nav"));
-        // This part is there only while the sheet is open, so its first layout is the moment the sheet opens.
+        // This part is there only while the sheet is open, so its mount is the moment the sheet opens.
         let opened = el().key(ctx.keyed("opened")).absolute(0.0, 0.0).size(1.0, 1.0).inert().a11y_hidden();
         nav = nav.on_escape_handler(ctx.dismiss_handler()).child(opened.on_mount_handler(
             rune::TxHandler::from_erased(move |mut s, tx: &mut Tx| {

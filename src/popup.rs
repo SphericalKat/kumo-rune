@@ -179,13 +179,9 @@ fn arrowed(
     // room, as Floating UI does. The side of the last pass only serves until this build's layouts are there.
     let requested = side;
     let trigger = headless::trigger_key(key);
-    let measured_size = natural
-        .as_ref()
-        .and_then(|(k, pw, ph)| rune::memo::layout_size(k).map(|[w, h]| [w + pw, h + ph]))
-        .or_else(|| rune::memo::layout_size(&content_key));
-    let size_changed = measured_size
-        .zip(ui.popups.panel_rect(key))
-        .is_some_and(|([w, h], [_, _, old_w, old_h])| (w - old_w).abs() > 0.5 || (h - old_h).abs() > 0.5);
+    let size_changed = rune::memo::layout_size(&content_key).zip(ui.popups.panel_rect(key)).is_some_and(
+        |([w, h], [_, _, old_w, old_h])| (w.max(1.0) - old_w).abs() > 0.5 || (h.max(1.0) - old_h).abs() > 0.5,
+    );
     let now = if matches!(anchor_kind, PlacementAnchor::Rect(_)) || ui.popups.arrow(key).is_none() || size_changed {
         placed_now(
             &anchor_kind,
@@ -1716,8 +1712,8 @@ pub(crate) struct PopupState {
     gates: HashMap<String, HoverGate>,
     /// The trigger's and the panel's rects of each popup.
     rects: HashMap<String, [[f32; 4]; 2]>,
-    /// The committed pixel-snapped gap for each popup, updated only when a view commit is triggered.
-    committed_gaps: HashMap<String, f32>,
+    /// The committed pixel-snapped gap for each popup, keyed by `(side, base_gap, snapped_gap)`.
+    committed_gaps: HashMap<String, (Side, f32, f32)>,
     /// The pointer on its way from a trigger to the popup that hovering opened.
     bridge: Option<Bridge>,
     /// Where the pointer was last seen.
@@ -1842,10 +1838,14 @@ impl PopupState {
         !same
     }
 
-        /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
+    /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
     /// rounds each edge on its own, and a place between two pixels the other way.
-    fn whole_gap(&self, key: &str, _side: Side, gap: f32) -> f32 {
-        self.committed_gaps.get(key).copied().unwrap_or(gap)
+    fn whole_gap(&self, key: &str, side: Side, gap: f32) -> f32 {
+        self.committed_gaps
+            .get(key)
+            .copied()
+            .filter(|&(s, g, _)| s == side && (g - gap).abs() < 0.001)
+            .map_or(gap, |(_, _, wg)| wg)
     }
 
     /// Records where the popup with `key` landed.
@@ -1864,13 +1864,18 @@ impl PopupState {
         rects: [[f32; 4]; 2],
     ) -> bool {
         let old_covers = self.covers_anchor(&key, side);
-        let old_gap = self.committed_gaps.get(&key).copied();
+        let old_gap = self
+            .committed_gaps
+            .get(&key)
+            .copied()
+            .filter(|&(s, g, _)| s == side && (g - gap).abs() < 0.001)
+            .map(|(_, _, wg)| wg);
         let mut changed = false;
         self.rects.insert(key.clone(), rects);
         let new_covers = covers(rects[0], rects[1], side);
         let new_gap = compute_whole_gap(rects, side, gap);
         if old_covers != new_covers || old_gap.is_none_or(|old| (old - new_gap).abs() > 0.001) {
-            self.committed_gaps.insert(key.clone(), new_gap);
+            self.committed_gaps.insert(key.clone(), (side, gap, new_gap));
             changed = true;
         }
         let arrow_changed =

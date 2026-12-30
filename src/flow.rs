@@ -396,11 +396,8 @@ impl<'a> Flow<'a> {
                 m.end = end;
             }
         }
-        let current_ids: Rc<HashSet<String>> = if self.canvas {
-            Rc::new(nodes.iter().map(|(id, _)| id.clone()).collect())
-        } else {
-            Rc::default()
-        };
+        let current_ids: Rc<HashSet<String>> =
+            if self.canvas { Rc::new(nodes.iter().map(|(id, _)| id.clone()).collect()) } else { Rc::default() };
         let mut node_els = Vec::with_capacity(nodes.len());
         for (id, node) in nodes {
             let (x, y) = positions.get(&id).copied().unwrap_or((0.0, 0.0));
@@ -500,9 +497,8 @@ impl<'a> Flow<'a> {
             let overflow = {
                 let ui = lens(s.reborrow());
                 let mem = ui.flow.entry(key.clone()).or_default();
-                let size_changed = mem
-                    .wrapper
-                    .is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01);
+                let size_changed =
+                    mem.wrapper.is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01);
                 mem.wrapper = Some(rect);
                 if size_changed {
                     rebuild = true;
@@ -546,7 +542,8 @@ impl<'a> Flow<'a> {
                     Phase::Down => {
                         let ui = lens(s);
                         let (hit, start_pan) = ui.flow.get(&key).map_or((false, (0.0, 0.0)), |mem| {
-                            let pan = (mem.pan.0.clamp(bounds_x.min(0.0), 0.0), mem.pan.1.clamp(bounds_y.min(0.0), 0.0));
+                            let pan =
+                                (mem.pan.0.clamp(bounds_x.min(0.0), 0.0), mem.pan.1.clamp(bounds_y.min(0.0), 0.0));
                             let hit = mem.wrapper.is_some_and(|[wx, wy, _, _]| {
                                 mem.node_rects.iter().any(|(id, r)| {
                                     if !current_ids.contains(id) {
@@ -823,8 +820,7 @@ fn attach_node_measure(el: El, ui: &Ui, key: &str, node_id: &str) -> El {
 }
 
 fn attach_anchor_measure(el: El, ui: &Ui, key: &str, node_id: &str, node_key: &str, slots: Vec<u8>) -> El {
-    let (lens, key, node_id, node_key) =
-        (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned(), node_key.to_owned());
+    let (lens, key, node_id, node_key) = (Rc::clone(&ui.lens), key.to_owned(), node_id.to_owned(), node_key.to_owned());
     el.chain_on_layout_handler(LayoutHandler::from_erased(move |_, rect, tx| {
         let (lens, key, node_id, slots) = (Rc::clone(&lens), key.clone(), node_id.clone(), slots.clone());
         tx.read_layout_erased(node_key.clone(), move |s, node_rect, tx| {

@@ -765,7 +765,13 @@ impl Ui {
     /// Call this from the app's poll hook. It returns whether the view must be built again.
     pub fn poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
         self.now = clock;
-        let mut changed = crate::base::set_screen_scale(tx.scale());
+        let scale_changed = crate::base::set_screen_scale(tx.scale());
+        if scale_changed {
+            for chart in self.charts.values_mut() {
+                chart.committed_edge = chart.origin.map(crate::base::to_pixel_edge);
+            }
+        }
+        let mut changed = scale_changed;
         changed |= self.popups.tick(clock, &self.invisible, tx);
         changed |= dropdown::poll(&mut self.menus, clock, tx);
         changed |= toast::poll(self, clock, tx);

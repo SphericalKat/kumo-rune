@@ -93,7 +93,7 @@ pub fn check(s: &crate::State) {
             }
         }
     }
-    if asked.is_some() {
+    if !cfg!(test) && asked.is_some() {
         println!("--- result\n{shown} demos with code\n{}", wrong.join("\n"));
         std::process::exit(!wrong.is_empty() as i32);
     }
