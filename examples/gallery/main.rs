@@ -423,6 +423,16 @@ fn main() {
     .run();
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_gallery_demos_have_matching_code() {
+        source::check(&init());
+    }
+}
+
 /// SVG text without a named font is Arial in a browser. Keeps Rune's default when Arial is not installed.
 fn use_browser_svg_font() {
     let mut options = rune::SvgRasterOptions::new(4096);

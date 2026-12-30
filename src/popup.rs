@@ -179,7 +179,14 @@ fn arrowed(
     // room, as Floating UI does. The side of the last pass only serves until this build's layouts are there.
     let requested = side;
     let trigger = headless::trigger_key(key);
-    let now = if matches!(anchor_kind, PlacementAnchor::Rect(_)) || ui.popups.arrow(key).is_none() {
+    let measured_size = natural
+        .as_ref()
+        .and_then(|(k, pw, ph)| rune::memo::layout_size(k).map(|[w, h]| [w + pw, h + ph]))
+        .or_else(|| rune::memo::layout_size(&content_key));
+    let size_changed = measured_size
+        .zip(ui.popups.panel_rect(key))
+        .is_some_and(|([w, h], [_, _, old_w, old_h])| (w - old_w).abs() > 0.5 || (h - old_h).abs() > 0.5);
+    let now = if matches!(anchor_kind, PlacementAnchor::Rect(_)) || ui.popups.arrow(key).is_none() || size_changed {
         placed_now(
             &anchor_kind,
             &trigger,
@@ -350,7 +357,7 @@ fn scrolled_away(lens: &Lens<Ui>, key: &str, tooltip: bool) -> BoolHandler {
     BoolHandler::from_erased(move |s, on, tx: &mut Tx| {
         let ui = lens(s);
         let active = tooltip && ui.popups.tip_open(&key);
-        let vis_changed = ui.set_visible(&key, on, active);
+        let vis_changed = ui.set_visible(&key, on);
         let mut closed = false;
         if !on {
             ui.popups.gate_reset(&key);
@@ -856,11 +863,16 @@ impl<'a> Tooltip<'a> {
                     tips.join(&key, group.as_deref());
                     tips.held.insert(key.clone());
                 }));
-                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
+            }
+            {
+                let (lens, key, controlled_open) = (Rc::clone(&self.ui.lens), self.key.clone(), self.open);
                 panel = panel.on_unmount_handler(TxHandler::from_erased(move |s, tx| {
-                    let tips = &mut lens(s).popups.tips;
-                    tips.held.remove(&key);
-                    tips.cool(&key, tx.clock());
+                    let popups = &mut lens(s).popups;
+                    popups.panel_unmounted(&key);
+                    if controlled_open {
+                        popups.tips.held.remove(&key);
+                        popups.tips.cool(&key, tx.clock());
+                    }
                 }));
             }
             let anchor = tracked.map_or(PlacementAnchor::Trigger, PlacementAnchor::Rect);
@@ -1120,7 +1132,7 @@ fn foresee(lens: &Lens<Ui>, key: &str, (side, align, gap): (Side, rune::Align, f
             Side::Right => [-gap / SIZE[0], 0.5],
         };
         let popups = &mut lens(s).popups;
-        let open = popups.tip_open(&id);
+        let open = popups.tip_open(&id) || popups.tips.held.contains(&id);
         popups.set_trigger_rect(&id, anchor);
         popups.foresee(id, origin, landed);
         if !open {
@@ -1704,6 +1716,8 @@ pub(crate) struct PopupState {
     gates: HashMap<String, HoverGate>,
     /// The trigger's and the panel's rects of each popup.
     rects: HashMap<String, [[f32; 4]; 2]>,
+    /// The committed pixel-snapped gap for each popup, updated only when a view commit is triggered.
+    committed_gaps: HashMap<String, f32>,
     /// The pointer on its way from a trigger to the popup that hovering opened.
     bridge: Option<Bridge>,
     /// Where the pointer was last seen.
@@ -1718,6 +1732,19 @@ pub(crate) struct PopupState {
     on_panel: bool,
     /// Whether the focus passes the trigger on its way out of a popover.
     pub(crate) leaving: bool,
+}
+
+fn compute_whole_gap([[x, y, w, h], [.., pw, ph]]: [[f32; 4]; 2], side: Side, gap: f32) -> f32 {
+    let away = |edge: f32| (whole_place(f64::from(edge) + f64::from(gap)) - f64::from(edge)) as f32;
+    let toward = |edge: f32, size: f32| {
+        (f64::from(edge) - f64::from(size) - whole_place(f64::from(edge) - f64::from(size) - f64::from(gap))) as f32
+    };
+    match side {
+        Side::Bottom => away(y + h),
+        Side::Right => away(x + w),
+        Side::Top => toward(y, ph),
+        Side::Left => toward(x, pw),
+    }
 }
 
 impl PopupState {
@@ -1763,6 +1790,9 @@ impl PopupState {
     /// Forgets the key when its panel leaves the window.
     fn panel_unmounted(&mut self, key: &str) {
         self.opening_at_once.remove(key);
+        self.arrows.remove(key);
+        self.shifts.remove(key);
+        self.committed_gaps.remove(key);
     }
 
     /// The arrow position of the popup with `key`.
@@ -1812,20 +1842,10 @@ impl PopupState {
         !same
     }
 
-    /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
+        /// The gap that puts the popup with `key` on a whole pixel of the screen, as Floating UI rounds its place. Rune
     /// rounds each edge on its own, and a place between two pixels the other way.
-    fn whole_gap(&self, key: &str, side: Side, gap: f32) -> f32 {
-        let Some([[x, y, w, h], [.., pw, ph]]) = self.rects.get(key) else { return gap };
-        let away = |edge: f32| (whole_place(f64::from(edge) + f64::from(gap)) - f64::from(edge)) as f32;
-        let toward = |edge: f32, size: f32| {
-            (f64::from(edge) - f64::from(size) - whole_place(f64::from(edge) - f64::from(size) - f64::from(gap))) as f32
-        };
-        match side {
-            Side::Bottom => away(y + h),
-            Side::Right => away(x + w),
-            Side::Top => toward(*y, *ph),
-            Side::Left => toward(*x, *pw),
-        }
+    fn whole_gap(&self, key: &str, _side: Side, gap: f32) -> f32 {
+        self.committed_gaps.get(key).copied().unwrap_or(gap)
     }
 
     /// Records where the popup with `key` landed.
@@ -1844,12 +1864,13 @@ impl PopupState {
         rects: [[f32; 4]; 2],
     ) -> bool {
         let old_covers = self.covers_anchor(&key, side);
-        let old_gap = self.rects.contains_key(&key).then(|| self.whole_gap(&key, side, gap));
+        let old_gap = self.committed_gaps.get(&key).copied();
         let mut changed = false;
         self.rects.insert(key.clone(), rects);
         let new_covers = covers(rects[0], rects[1], side);
-        let new_gap = self.whole_gap(&key, side, gap);
+        let new_gap = compute_whole_gap(rects, side, gap);
         if old_covers != new_covers || old_gap.is_none_or(|old| (old - new_gap).abs() > 0.001) {
+            self.committed_gaps.insert(key.clone(), new_gap);
             changed = true;
         }
         let arrow_changed =
@@ -1872,8 +1893,10 @@ impl PopupState {
 
     /// Records where the closed tooltip with `key` will land, unless it already landed on that side once.
     fn foresee(&mut self, key: String, origin: [f32; 2], side: Side) {
-        if !self.tip_open(&key) && self.sides.get(&key) != Some(&side) {
+        if !self.tip_open(&key) && !self.tips.held.contains(&key) && self.sides.get(&key) != Some(&side) {
             self.arrows.remove(&key);
+            self.shifts.remove(&key);
+            self.committed_gaps.remove(&key);
             self.origins.insert(key.clone(), origin);
             self.sides.insert(key, side);
         }

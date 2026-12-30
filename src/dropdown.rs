@@ -673,13 +673,14 @@ impl<'a> Dropdown<'a> {
         }
 
         let mut trig = trigger.into_trigger(k).focusable(true).press_on_down().press_on_return();
+        let wants_open = self.open;
         let visibility = {
             let (lens, key) = (Rc::clone(&lens), key.clone());
             BoolHandler::from_erased(move |s, on, tx| {
-                let changed = lens(s).set_visible(&key, on, open);
-                if open && changed {
-                    tx.request_poll();
-                } else {
+                let ui = lens(s);
+                let active = wants_open || ui.menus.get(&key).is_some_and(|m| m.hover.opened);
+                let changed = ui.set_visible(&key, on);
+                if !(active && changed) {
                     tx.live_only();
                 }
             })
@@ -1413,11 +1414,20 @@ fn build_rows(
                 let (rl, rk, rkey, rid) = (Rc::clone(ctx.lens), ctx.top_key.to_owned(), key_el.clone(), id.clone());
                 e = e.on_layout_any(move |_, tx| {
                     let (lens, key, element, id) = (Rc::clone(&rl), rk.clone(), rkey.clone(), rid.clone());
-                    tx.read_layout_erased(element, move |s, rect, _| {
+                    tx.read_layout_erased(element, move |s, rect, tx| {
+                        let mut changed = false;
                         if let Some(r) = rect {
-                            (lens)(s).menus.entry(key.clone()).or_default().sub_rects.insert(id, r);
+                            let rects = &mut (lens)(s).menus.entry(key.clone()).or_default().sub_rects;
+                            if rects.get(&id) != Some(&r) {
+                                rects.insert(id, r);
+                                changed = true;
+                            }
+                        }
+                        if !changed {
+                            tx.live_only();
                         }
                     });
+                    tx.live_only();
                 });
                 let sub_host = format!("{}-sub-{id}", ctx.top_key);
                 let curve = Curve::tween_proportional(POPUP, EASE);

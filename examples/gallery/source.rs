@@ -71,7 +71,7 @@ pub fn names(titles: impl IntoIterator<Item = &'static str>) -> Vec<String> {
 
 /// Stops when a demo has no code, or when code has no demo. `GALLERY_CHECK=1` prints the result and leaves,
 /// `GALLERY_CHECK=all` prints every snippet too.
-#[cfg(debug_assertions)]
+#[cfg(any(debug_assertions, test))]
 pub fn check(s: &crate::State) {
     let asked = std::env::var("GALLERY_CHECK").ok();
     let (mut shown, mut wrong) = (0, Vec::new());

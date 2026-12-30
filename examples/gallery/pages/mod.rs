@@ -125,11 +125,10 @@ pub const SHARED: &str = include_str!("mod.rs");
 pub fn poll(s: &mut crate::State, clock: f64, tx: &mut Tx) -> bool {
     let is_select = s.page.as_deref() == Some("select");
     let is_artifacts = s.page.as_deref() == Some("artifacts");
-    let is_palette = s.page.is_none() || s.page.as_deref() == Some("command-palette");
     let is_maps = s.page.as_deref() == Some("maps");
     toast::poll(s, clock, tx)
         | (is_select && select::poll(s, clock, tx))
         | (is_artifacts && artifacts::poll(s, clock, tx))
-        | (is_palette && s.pages.command_palette.poll(clock))
+        | s.pages.command_palette.poll(clock)
         | (is_maps && s.pages.maps.poll(clock, tx))
 }
