@@ -736,7 +736,7 @@ For more information, please refer to <http://unlicense.org/>
 
 ## Rune
 
-kumo-rune depends on Rune at revision `264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6`, from https://github.com/anomalyco/rune.
+kumo-rune depends on Rune at revision `62f289c9937e2d771f27555d52579517a1354d0c`, from https://github.com/anomalyco/rune.
 
 MIT license notice:
 
