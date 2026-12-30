@@ -973,4 +973,184 @@ mod perf_tests {
             "dropdown should reappear once its trigger scrolls back into view"
         );
     }
+
+    fn tabs_bounce_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let layer = Vec::new();
+        let tabs = Tabs::new(&s.ui, "tb", "Sections", 0)
+            .tab("Overview")
+            .tab("Analytics")
+            .tab("Settings")
+            .tab("Deployments")
+            .tab("Domains")
+            .tab("Logs")
+            .build(k);
+        root_themed(col().size(200.0, 100.0).child(tabs), layer, k)
+    }
+
+    #[test]
+    fn tabs_phased_overscroll_bounces_without_view_commits() {
+        let mut rt = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.set_trackpad_momentum(true);
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_before = rect_of(&rt, "tb-tab-0");
+        let commits0 = rt.stats.commits;
+        let t0 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(60.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t0)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let tab_pulled = rect_of(&rt, "tb-tab-0");
+        assert!(
+            tab_pulled[0] > tab_before[0] + 1.0,
+            "Tabs should bounce past left edge on phased trackpad pull (before={tab_before:?}, pulled={tab_pulled:?})"
+        );
+        let t1 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(t1)),
+        );
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_after = rect_of(&rt, "tb-tab-0");
+        assert!(
+            (tab_after[0] - tab_before[0]).abs() < 0.5,
+            "Tabs should rebound back to 0.0 (before={tab_before:?}, after={tab_after:?})"
+        );
+        assert_eq!(rt.stats.commits, commits0, "Tabs phased overscroll and rebound must commit zero times");
+
+        let mut audit = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        audit.set_trackpad_momentum(true);
+        for _ in 0..8 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        let a0 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(60.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(a0)),
+        );
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        let a1 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(a1)),
+        );
+        for _ in 0..4 {
+            drive_poll_generic(&mut audit, AUDIT_DT);
+        }
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings during Tabs bounce: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    #[test]
+    fn flow_trackpad_pan_accumulates_deltas_and_coasts_cleanly() {
+        let mut rt = Runtime::new(ChartToastApp::new(), flow_canvas_view, (220.0, 200.0), Env::new(true, 1.0));
+        for _ in 0..10 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let min_x = rt.state.ui.flow.get("panflow").map_or(0.0, |m| {
+            let content_w = m.nodes.values().map(|n| n.width).sum::<f32>() + 64.0 * 2.0;
+            (m.wrapper.unwrap()[2] - 32.0 - content_w).min(0.0)
+        });
+        assert!(min_x < -40.0, "expected overflowing horizontal Flow canvas (min_x={min_x})");
+
+        // Two wheel events dispatched in the same frame must accumulate against live mem.pan.
+        let t0 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-15.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t0)),
+        );
+        rt.wheel_event(
+            rune::WheelEvent::new(-20.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t0 + 0.016)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let pan_accum = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        assert!(
+            (pan_accum - (-35.0)).abs() < 0.01,
+            "two same-frame deltas should accumulate to -35.0 (got {pan_accum})"
+        );
+
+        // Phased trackpad flick should start coasting on Ended, glide further, and settle clamped in [min_x, 0].
+        drive_poll_generic(&mut rt, DT);
+        let t1 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-10.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t1)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let t2 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-16.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t2)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let pan_before_release = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        let t3 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(t3)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let coasting_after_end = rt.state.ui.flow.get("panflow").unwrap().coasting;
+        assert!(coasting_after_end, "trackpad flick should start coasting on GesturePhase::Ended");
+
+        drive_poll_generic(&mut rt, DT);
+        let pan_mid_coast = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        assert!(
+            pan_mid_coast < pan_before_release,
+            "Flow pan should keep gliding after release (release={pan_before_release}, mid={pan_mid_coast})"
+        );
+        assert!(
+            pan_mid_coast >= min_x,
+            "Flow coast must stay clamped within [min_x, 0] (min_x={min_x}, mid={pan_mid_coast})"
+        );
+
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let mem = rt.state.ui.flow.get("panflow").unwrap();
+        assert!(!mem.coasting, "Flow coast should settle within 60 frames");
+        assert_eq!(mem.vel, (0.0, 0.0), "Flow velocity should reset to zero once settled");
+        assert!(
+            mem.pan.0 >= min_x && mem.pan.0 <= 0.0,
+            "Flow pan must end clamped within [{min_x}, 0] (got {})",
+            mem.pan.0
+        );
+    }
 }

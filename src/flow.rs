@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::{
-    BoolHandler, Color, Cursor, Drag, DragHandler, El, LayoutHandler, LineCap, LineJoin, Phase, Shape, StrokeStyle,
-    TextStyle, WheelEvent, WheelHandler, col, el,
+    BoolHandler, Color, Cursor, Drag, DragHandler, El, GesturePhase, LayoutHandler, LineCap, LineJoin, Live, Phase,
+    Shape, StrokeStyle, TextStyle, Tx, WheelEvent, WheelHandler, col, el,
 };
 
 use crate::base::{On, SHADOW_SM, fade, on, ringed, say};
@@ -46,17 +47,86 @@ pub enum FlowParallelAlign {
     End,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct FlowMemory {
     pub(crate) nodes: HashMap<String, FlowMeasure>,
     pub(crate) node_rects: HashMap<String, [f32; 4]>,
     pub(crate) anchors: HashMap<(String, u8), f32>,
     pub(crate) wrapper: Option<[f32; 4]>,
+    pub(crate) bounds: (f32, f32),
     pub(crate) pan: (f32, f32),
+    pub(crate) live_offset: Live<[f32; 2]>,
+    pub(crate) vel: (f32, f32),
+    pub(crate) last_wheel_at: f64,
+    pub(crate) coasting: bool,
+    pub(crate) last_coast_at: f64,
     pub(crate) panning: bool,
     pub(crate) hover: bool,
     pub(crate) overflow: (bool, bool),
     pub(crate) overflow_set: bool,
+}
+
+impl Default for FlowMemory {
+    fn default() -> Self {
+        FlowMemory {
+            nodes: HashMap::new(),
+            node_rects: HashMap::new(),
+            anchors: HashMap::new(),
+            wrapper: None,
+            bounds: (0.0, 0.0),
+            pan: (0.0, 0.0),
+            live_offset: Live::new([0.0, 0.0]),
+            vel: (0.0, 0.0),
+            last_wheel_at: 0.0,
+            coasting: false,
+            last_coast_at: 0.0,
+            panning: false,
+            hover: false,
+            overflow: (false, false),
+            overflow_set: false,
+        }
+    }
+}
+
+pub(crate) fn poll(flows: &mut HashMap<String, FlowMemory>, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    let mut any_coasting = false;
+    for mem in flows.values_mut() {
+        if !mem.coasting {
+            continue;
+        }
+        let dt = (clock - mem.last_coast_at).clamp(0.0, 0.05) as f32;
+        mem.last_coast_at = clock;
+        let k = 4.5f32;
+        let decay = (-k * dt).exp();
+        let factor = if dt > 0.0 { (1.0 - decay) / k } else { 0.0 };
+        let min_x = mem.bounds.0.min(0.0);
+        let min_y = mem.bounds.1.min(0.0);
+        let nx = (mem.pan.0 + mem.vel.0 * factor).clamp(min_x, 0.0);
+        let ny = (mem.pan.1 + mem.vel.1 * factor).clamp(min_y, 0.0);
+        let moved = (nx - mem.pan.0).abs() > 0.01 || (ny - mem.pan.1).abs() > 0.01;
+        let (vx, vy) = if dt > 0.0 {
+            let vx = if mem.vel.0 != 0.0 && (nx - mem.pan.0).abs() <= 0.001 { 0.0 } else { mem.vel.0 * decay };
+            let vy = if mem.vel.1 != 0.0 && (ny - mem.pan.1).abs() <= 0.001 { 0.0 } else { mem.vel.1 * decay };
+            (vx, vy)
+        } else {
+            mem.vel
+        };
+        mem.pan = (nx, ny);
+        mem.live_offset.set([nx, ny]);
+        mem.vel = (vx, vy);
+        if vx.hypot(vy) < 12.0 || (!moved && dt > 0.0) {
+            mem.vel = (0.0, 0.0);
+            mem.coasting = false;
+        } else {
+            any_coasting = true;
+        }
+        changed |= moved && mem.hover;
+    }
+    if any_coasting {
+        tx.wake_after(Duration::ZERO);
+    }
+    changed
 }
 
 #[derive(Clone, Copy, Default)]
@@ -384,7 +454,9 @@ impl<'a> Flow<'a> {
         let bounds = mem.wrapper.map(|_| (bounds_x, bounds_y));
         let pan_x = mem.pan.0.clamp(bounds_x.min(0.0), 0.0);
         let pan_y = mem.pan.1.clamp(bounds_y.min(0.0), 0.0);
-        let can_pan = self.canvas && (bounds_x < 0.0 || bounds_y < 0.0);
+        let can_x = bounds_x < 0.0;
+        let can_y = bounds_y < 0.0;
+        let can_pan = self.canvas && (can_x || can_y);
 
         for (id, node) in &nodes {
             let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
@@ -459,9 +531,14 @@ impl<'a> Flow<'a> {
             .w(content_w)
             .h(content_h)
             .ml(center_ml)
-            .offset(pan_x, pan_y)
             .children(node_els)
             .child(overlay);
+        let content = if let Some(m) = self.ui.flow.get(&self.key) {
+            m.live_offset.set([pan_x, pan_y]);
+            content.live_offset(&m.live_offset)
+        } else {
+            content.offset(pan_x, pan_y)
+        };
         let mut wrapper = el()
             .grow(1.0)
             .shrink()
@@ -564,6 +641,10 @@ impl<'a> Flow<'a> {
                             tx.live_only();
                             return;
                         }
+                        if let Some(mem) = ui.flow.get_mut(&key) {
+                            mem.coasting = false;
+                            mem.vel = (0.0, 0.0);
+                        }
                         drag.data = 0.0;
                         drag.set_data_xy([start_pan.0, start_pan.1]);
                         drag.set_data_rect([0.0; 4]);
@@ -602,6 +683,8 @@ impl<'a> Flow<'a> {
                         let mem = ui.flow.entry(key.clone()).or_default();
                         if mem.pan != (nx, ny) {
                             mem.pan = (nx, ny);
+                            mem.live_offset.set([nx, ny]);
+                            mem.bounds = (min_x, min_y);
                         } else {
                             tx.live_only();
                         }
@@ -622,7 +705,6 @@ impl<'a> Flow<'a> {
                 }));
             wrapper.children.insert(0, ground);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let pan = (pan_x, pan_y);
             wrapper = wrapper.on_wheel_handler(WheelHandler::from_erased(move |s, ev: WheelEvent, tx| {
                 let Some((min_x, min_y)) = bounds else { return false };
                 let can_x = min_x < 0.0;
@@ -630,18 +712,63 @@ impl<'a> Flow<'a> {
                 if !can_x && !can_y {
                     return false;
                 }
-                // `WheelEvent` says how far the content moves, the opposite sign of `deltaX` in a browser.
-                let nx = if can_x { (pan.0 + ev.dx).clamp(min_x, 0.0) } else { pan.0 };
-                let ny = if can_y { (pan.1 + ev.dy).clamp(min_y, 0.0) } else { pan.1 };
-                if nx != pan.0 || ny != pan.1 {
+                let now = ev.time.unwrap_or_else(|| tx.clock());
+                let trackpad = ev.precise && !ev.notch && !ev.touch;
+                if ev.phase == GesturePhase::Ended {
                     let ui = lens(s);
                     let mem = ui.flow.entry(key.clone()).or_default();
-                    if mem.pan != (nx, ny) {
-                        mem.pan = (nx, ny);
-                    } else {
+                    if ev.cancelled {
+                        mem.vel = (0.0, 0.0);
+                        mem.coasting = false;
                         tx.live_only();
+                        return true;
                     }
+                    if trackpad && !ev.momentum && mem.vel.0.hypot(mem.vel.1) > 40.0 && now - mem.last_wheel_at < 0.12 {
+                        mem.coasting = true;
+                        mem.last_coast_at = now;
+                        mem.bounds = (min_x, min_y);
+                        tx.wake_after(Duration::ZERO);
+                        tx.live_only();
+                        return true;
+                    }
+                    tx.live_only();
+                    return false;
+                }
+                let (dx, dy) = if ev.mods.shift && ev.dx == 0.0 { (ev.dy, 0.0) } else { (ev.dx, ev.dy) };
+                if (!can_x || dx == 0.0) && (!can_y || dy == 0.0) {
+                    return false;
+                }
+                let ui = lens(s);
+                let mem = ui.flow.entry(key.clone()).or_default();
+                let old_pan = (mem.pan.0.clamp(min_x, 0.0), mem.pan.1.clamp(min_y, 0.0));
+                mem.bounds = (min_x, min_y);
+                // `WheelEvent` says how far the content moves, the opposite sign of `deltaX` in a browser.
+                let nx = if can_x { (old_pan.0 + dx).clamp(min_x, 0.0) } else { old_pan.0 };
+                let ny = if can_y { (old_pan.1 + dy).clamp(min_y, 0.0) } else { old_pan.1 };
+                if trackpad && !ev.momentum {
+                    mem.coasting = false;
+                    let dt = now - mem.last_wheel_at;
+                    if ev.phase == GesturePhase::Began || dt >= 0.12 || dt <= 0.0 {
+                        mem.vel = (0.0, 0.0);
+                    } else {
+                        let dt_f = dt.max(0.004) as f32;
+                        let moved_x = nx - old_pan.0;
+                        let moved_y = ny - old_pan.1;
+                        let rvx = if can_x { (moved_x / dt_f).clamp(-4000.0, 4000.0) } else { 0.0 };
+                        let rvy = if can_y { (moved_y / dt_f).clamp(-4000.0, 4000.0) } else { 0.0 };
+                        mem.vel = (
+                            (mem.vel.0 * 0.4 + rvx * 0.6).clamp(-4000.0, 4000.0),
+                            (mem.vel.1 * 0.4 + rvy * 0.6).clamp(-4000.0, 4000.0),
+                        );
+                    }
+                    mem.last_wheel_at = now;
                 } else {
+                    mem.coasting = false;
+                    mem.vel = (0.0, 0.0);
+                }
+                mem.pan = (nx, ny);
+                mem.live_offset.set([nx, ny]);
+                if (nx - old_pan.0).abs() <= 0.01 && (ny - old_pan.1).abs() <= 0.01 {
                     tx.live_only();
                 }
                 true

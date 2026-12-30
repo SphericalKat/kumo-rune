@@ -268,7 +268,7 @@ impl<'a> Tabs<'a> {
             .shrink()
             .scroll_margin(48.0)
             .scroll_mouse_drag(true)
-            .overscroll_behavior_x(OverscrollBehavior::None)
+            .overscroll_behavior_x(OverscrollBehavior::Contain)
             .cursor(if overflow { Cursor::Grab } else { Cursor::Default });
         if self.underline {
             view = view.h(root_h - 1.0);
@@ -278,7 +278,9 @@ impl<'a> Tabs<'a> {
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
         view = view.on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
-            let (offset, max, viewport) = (pos.offset[0], pos.max[0], pos.viewport[0]);
+            let max = pos.max[0].max(0.0);
+            let offset = pos.offset[0].clamp(0.0, max);
+            let viewport = pos.viewport[0];
             let overflowing = max > 1.0;
             let start = offset > 1.0;
             let end = max - offset > 1.0;
@@ -424,8 +426,9 @@ fn scroll_button(
                 .map(|state| (state.viewport, state.widths.clone(), state.offset, state.max))
                 .unwrap_or_default();
             let distance = tabs_scroll_size(viewport, &widths);
+            let offset = offset.clamp(0.0, max.max(0.0));
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
-            let target = target.clamp(0.0, max);
+            let target = target.clamp(0.0, max.max(0.0));
             smooth_scroll_axis(view_key.clone(), 0, target, tx);
         }));
     if left {

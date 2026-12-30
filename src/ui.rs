@@ -776,6 +776,7 @@ impl Ui {
         changed |= dropdown::poll(&mut self.menus, clock, tx);
         changed |= toast::poll(self, clock, tx);
         changed |= crate::code::poll(tx);
+        changed |= crate::flow::poll(&mut self.flow, clock, tx);
         if self.copied.as_ref().is_some_and(|(_, until)| *until <= clock) {
             self.copied = None;
             tx.animated();

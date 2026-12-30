@@ -419,6 +419,8 @@ fn main() {
         s.address.clone_from(&s.page);
     })
     .srgb_blend(true)
+    .trackpad_momentum(true)
+    .web_trackpad_bounce(true)
     .font_smoothing(rune::FontSmoothing::Off)
     .run();
 }

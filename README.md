@@ -350,7 +350,6 @@ Real Kumo v2.22.0 only defines pressed styling on `LayerDialog`'s scrollbar thum
 
 Rune's rendering and input layer cause a few small differences:
 
-- `Tabs` does not bounce at its ends on a trackpad.
 - A `Sidebar` row lights on pointer movement, not while a still pointer sits over scrolling content.
 - `InputGroup` scrolling is by parts of a pixel; full fields scroll by a whole pixel.
 - An outline `Button` that turns off under the pointer fades from its normal text colour.
