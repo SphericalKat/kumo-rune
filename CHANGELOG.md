@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2 - 2026-12-30
+
+### Changed
+
+- Updated Rune to upstream `dev` revision `62f289c9937e2d771f27555d52579517a1354d0c` (including merged Rune PR #12024) and removed the temporary GitHub Pages workflow patch.
+- Eliminated redundant view commits during scrolling and steady layout using `Tx::live_only()` across `Tooltip`, `Popover`, `Dropdown`, `Select`, `Autocomplete`, `Combobox`, `Flow`, charts, `toasts`, `LayerDialog`, and `Sidebar`.
+- Flattened nested popup `read_layout_erased` callbacks into single-frame sibling reads, switched pixel-edge snapping in `base.rs` to `f64` with DPR refresh for `ChartMemory`, stored node-local `Flow` anchor offsets, and added `perf_tests` verified against Rune's `live_only` auditor.
+- Moved gallery demo-code verification out of normal startup into `cargo test --examples` (keeping `GALLERY_CHECK=1`), bounded the gallery source cache to an 8-page LRU, gated map polling to the Maps page, and made `site_spacing` mutate in place.
+
 ## 0.3.1 - 2026-12-29
 
 ### Added

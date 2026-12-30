@@ -15,14 +15,14 @@ Use it as a git dependency, because Rune is also a git dependency.
 
 Your app must use the same Rune `git` URL and `rev` as kumo-rune.
 Otherwise Cargo builds two copies of Rune, and the Rune types in your app do not match the types in kumo-rune.
-The Rune revision in kumo-rune 0.3.1 is `264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6`.
+The Rune revision in kumo-rune 0.3.2 is `62f289c9937e2d771f27555d52579517a1354d0c`.
 
 Add these lines to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6" }
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.2" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "62f289c9937e2d771f27555d52579517a1354d0c" }
 ```
 
 Use Rust 1.99.1.
@@ -398,8 +398,8 @@ It leaves Rune's default fonts off, including `embedded-mono`, so fixed-width te
 
 ```toml
 [dependencies]
-kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.1" }
-rune = { git = "https://github.com/anomalyco/rune", rev = "264ab7e1238ff28247c4ce17ce94b9cc40a4f5a6", default-features = false, features = [
+kumo-rune = { git = "https://github.com/SphericalKat/kumo-rune", tag = "v0.3.2" }
+rune = { git = "https://github.com/anomalyco/rune", rev = "62f289c9937e2d771f27555d52579517a1354d0c", default-features = false, features = [
     "a11y-tree", "aat", "accessibility", "animated", "animated-icons",
     "app-drag", "autohint", "bmp", "cpu-boot", "css-grid",
     "devtools", "full-runtime", "gif", "headless", "icc",
