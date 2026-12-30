@@ -636,4 +636,115 @@ mod perf_tests {
         let input_txt = &tree.children[4].children[0];
         assert!(!input_txt.text.as_ref().is_some_and(|t| t.selectable));
     }
+
+    struct ChartToastApp {
+        ui: Ui,
+    }
+
+    impl ChartToastApp {
+        fn new() -> Self {
+            Self { ui: Ui::new(|s: &mut Self| &mut s.ui) }
+        }
+    }
+
+    fn drive_poll_generic(rt: &mut Runtime<ChartToastApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    fn chart_toast_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let series = TimeseriesData::new("Requests", k.brand, [[1.0, 10.0], [2.0, 20.0], [3.0, 15.0]]);
+        let slices = vec![PieSlice::new("OK", 70.0), PieSlice::new("Err", 30.0)];
+        toasts(&s.ui, k, &mut layer);
+        let content = col()
+            .w_full()
+            .gap(16.0)
+            .child(el().w_full().h(120.0))
+            .child(TimeseriesChart::new(&s.ui, "ts", [series]).height(180.0).build(k))
+            .child(PieChart::new(&s.ui, "pie", slices).height(180.0).build(k))
+            .child(el().w_full().h(800.0));
+        let page = col().key("scroll").size(400.0, 400.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(page, layer, k)
+    }
+
+    #[test]
+    fn scroll_with_charts_and_toasts_commits_zero_times() {
+        for scale in [1.0f32, 2.0f32] {
+            let mut rt = Runtime::new(ChartToastApp::new(), chart_toast_view, (400.0, 400.0), Env::new(true, scale));
+            rt.check_live_only(false);
+            // Settle past chart entrance animations (~2s at 60Hz).
+            for _ in 0..150 {
+                drive_poll_generic(&mut rt, DT);
+            }
+            let commits0 = rt.stats.commits;
+            for _ in 0..8 {
+                rt.wheel(200.0, 200.0, -10.0);
+                drive_poll_generic(&mut rt, DT);
+            }
+            assert_eq!(
+                rt.stats.commits, commits0,
+                "scale={scale}: scrolling with settled charts and toast layer must not commit the view"
+            );
+
+            // Re-run with the debug live_only auditor enabled to confirm no stale view differences.
+            let mut audit = Runtime::new(ChartToastApp::new(), chart_toast_view, (400.0, 400.0), Env::new(true, scale));
+            for _ in 0..150 {
+                drive_poll_generic(&mut audit, DT);
+            }
+            for _ in 0..8 {
+                audit.wheel(200.0, 200.0, -10.0);
+                drive_poll_generic(&mut audit, DT);
+            }
+            assert!(
+                audit.live_only_warnings().is_empty(),
+                "scale={scale}: live_only audit reported stale view warnings: {:?}",
+                audit.live_only_warnings()
+            );
+        }
+    }
+
+    fn layer_dialog_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        LayerDialog::new(&s.ui, "ld", "Edit Worker", text("Body content"), true)
+            .description("Update configuration settings for this worker.")
+            .build(k, &mut layer);
+        root_themed(col().size(400.0, 400.0), layer, k)
+    }
+
+    #[test]
+    fn drawer_and_layer_dialog_steady_layout_commits_zero_times() {
+        let mut rt = Runtime::new(ChartToastApp::new(), layer_dialog_view, (800.0, 600.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let commits0 = rt.stats.commits;
+        rt.pointer_move(10.0, 10.0);
+        drive_poll_generic(&mut rt, DT);
+        rt.pointer_move(200.0, 200.0);
+        drive_poll_generic(&mut rt, DT);
+        assert_eq!(
+            rt.stats.commits, commits0,
+            "steady open LayerDialog must not trigger spurious layout commits"
+        );
+
+        let mut audit = Runtime::new(ChartToastApp::new(), layer_dialog_view, (800.0, 600.0), Env::new(true, 1.0));
+        for _ in 0..60 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        audit.pointer_move(10.0, 10.0);
+        drive_poll_generic(&mut audit, DT);
+        audit.pointer_move(200.0, 200.0);
+        drive_poll_generic(&mut audit, DT);
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings on LayerDialog: {:?}",
+            audit.live_only_warnings()
+        );
+    }
 }

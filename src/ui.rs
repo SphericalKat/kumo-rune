@@ -334,16 +334,22 @@ impl ChartMemory {
     }
 
     /// Remembers where the chart lies. As ECharts does, it counts its size in whole points.
-    /// Returns whether the stored geometry changed.
+    /// Returns whether the stored geometry changed in a way that affects view output.
     pub(crate) fn place(&mut self, [x, y, w, h]: [f32; 4]) -> bool {
+        let was_mounted = self.mounted;
         self.mounted = true;
         let next_w = w.round();
         let next_h = h.round();
-        let changed = self.origin != [x, y] || self.width != next_w || self.height != next_h;
+        let old_edge = self.origin.map(crate::base::to_pixel_edge);
+        let new_edge = [x, y].map(crate::base::to_pixel_edge);
+        let edge_changed = (old_edge[0] - new_edge[0]).abs() > 0.001 || (old_edge[1] - new_edge[1]).abs() > 0.001;
+        let tooltip_active = self.hover.get().is_some() || self.stale.get().is_some();
+        let origin_changed = tooltip_active && self.origin != [x, y];
+        let size_changed = self.width != next_w || self.height != next_h;
         self.origin = [x, y];
         self.width = next_w;
         self.height = next_h;
-        changed
+        !was_mounted || size_changed || edge_changed || origin_changed
     }
 
     /// The box that holds what the chart draws. A browser puts a canvas on whole pixels of the screen.
@@ -1110,7 +1116,7 @@ impl Ui {
         self.dialogs.panel.get(key).copied()
     }
 
-    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) {
+    pub(crate) fn set_panel_rect(&mut self, key: &str, rect: [f32; 4]) -> bool {
         let same = self.dialogs.panel.get(key).is_some_and(|old| {
             (old[0] - rect[0]).abs() < 0.01
                 && (old[1] - rect[1]).abs() < 0.01
@@ -1120,6 +1126,7 @@ impl Ui {
         if !same {
             self.dialogs.panel.insert(key.to_owned(), rect);
         }
+        !same
     }
 
     /// Records that the panel of the dialog `key` is on screen, for as long as it is. It opens in `seconds`.

@@ -1017,6 +1017,7 @@ fn build_mobile(
             rune::LayoutHandler::from_erased(move |mut s, _rect: [f32; 4], tx: &mut Tx| {
                 access(s.reborrow()).return_focus = tx.focused().map(str::to_owned);
                 tx.focus_next_in(scope.clone(), tx.focus_visible());
+                tx.live_only();
             }),
         ));
     }
