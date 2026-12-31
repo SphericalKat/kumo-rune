@@ -493,6 +493,8 @@ pub(crate) struct TabScroll {
     pub offset: f32,
     pub max: f32,
     pub viewport: f32,
+    pub fade_left: f32,
+    pub fade_right: f32,
     pub widths: Vec<f32>,
 }
 

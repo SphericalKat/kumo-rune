@@ -284,38 +284,35 @@ impl<'a> Tabs<'a> {
             let overflowing = max > 1.0;
             let start = offset > 1.0;
             let end = max - offset > 1.0;
+            let fade_left = if overflowing { offset.clamp(0.0, 48.0) } else { 0.0 };
+            let fade_right = if overflowing { (max - offset).clamp(0.0, 48.0) } else { 0.0 };
             let ui = ui_lens(s.reborrow());
-            let same = ui.tabs.get(&st_key).is_some_and(|state| {
-                state.overflowing == overflowing
-                    && state.start == start
-                    && state.end == end
-                    && (state.offset - offset).abs() <= 0.01
-                    && (state.max - max).abs() <= 0.01
-                    && (state.viewport - viewport).abs() <= 0.01
+            let (same_visual, flags_changed) = ui.tabs.get(&st_key).map_or((false, false), |state| {
+                let flags = state.overflowing != overflowing || state.start != start || state.end != end;
+                let same = !flags
+                    && (state.fade_left - fade_left).abs() <= 0.01
+                    && (state.fade_right - fade_right).abs() <= 0.01;
+                (same, flags)
             });
-            if same {
+            let state = ui.tabs.entry(st_key.clone()).or_default();
+            state.overflowing = overflowing;
+            state.start = start;
+            state.end = end;
+            state.offset = offset;
+            state.max = max;
+            state.viewport = viewport;
+            if same_visual {
                 tx.live_only();
             } else {
-                let flags = ui
-                    .tabs
-                    .get(&st_key)
-                    .is_some_and(|state| state.overflowing != overflowing || state.start != start || state.end != end);
-                if flags {
+                state.fade_left = fade_left;
+                state.fade_right = fade_right;
+                if flags_changed {
                     tx.animated();
                 }
-                let state = ui.tabs.entry(st_key.clone()).or_default();
-                state.overflowing = overflowing;
-                state.start = start;
-                state.end = end;
-                state.offset = offset;
-                state.max = max;
-                state.viewport = viewport;
             }
         });
         if overflow {
-            let left = scroll.offset.clamp(0.0, 48.0);
-            let right = (scroll.max - scroll.offset).clamp(0.0, 48.0);
-            view = view.clip_fade_x_linear(left, right);
+            view = view.clip_fade_x_linear(scroll.fade_left, scroll.fade_right);
         }
         let view = view.child(content);
         if self.underline {

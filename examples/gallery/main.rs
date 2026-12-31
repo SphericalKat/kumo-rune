@@ -4,6 +4,8 @@
 mod cells;
 mod menu_icon;
 mod pages;
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+mod scroll_physics;
 mod search;
 mod shell;
 mod source;
@@ -403,7 +405,7 @@ fn main() {
         source::check(&init());
     }
     use_browser_svg_font();
-    App::new(AppSpec::<State> {
+    let app = App::new(AppSpec::<State> {
         fonts: type_::FONTS,
         families: type_::FAMILIES,
         scenes: SCENES,
@@ -421,17 +423,75 @@ fn main() {
     .srgb_blend(true)
     .trackpad_momentum(true)
     .web_trackpad_bounce(true)
-    .font_smoothing(rune::FontSmoothing::Off)
-    .run();
+    .font_smoothing(rune::FontSmoothing::Off);
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    let app = app.scroll_physics(scroll_physics::AcceleratedTrackpadPhysics::new());
+    app.run();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn drive_home_poll(rt: &mut rune::Runtime<State>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| poll(s, clock, tx));
+        rt.frame(0.0);
+    }
+
     #[test]
     fn all_gallery_demos_have_matching_code() {
         source::check(&init());
+    }
+
+    #[test]
+    fn home_gallery_fractional_scroll_commits_zero_times() {
+        const DT: f64 = 1.0 / 60.0;
+        let mut s = init();
+        s.page = None;
+        s.bare = false;
+        s.demo = None;
+        let mut rt = rune::Runtime::new(s, view, (1280.0, 800.0), rune::Env::new(true, 2.0));
+        rt.check_live_only(false);
+        for _ in 0..12 {
+            drive_home_poll(&mut rt, DT);
+        }
+        rt.pointer_move(640.0, 400.0);
+        for _ in 0..2 {
+            drive_home_poll(&mut rt, DT);
+        }
+        // Phase 1: tip-add visibly on screen, staying on Side::Top.
+        rt.update(|_, tx| tx.scroll_to_instant("gallery-scroll-home", 0.0, 600.0));
+        for _ in 0..6 {
+            drive_home_poll(&mut rt, DT);
+        }
+        let commits0 = rt.stats.commits;
+        for _ in 0..10 {
+            rt.wheel(640.0, 400.0, -11.37);
+            drive_home_poll(&mut rt, DT);
+        }
+        assert_eq!(
+            rt.stats.commits, commits0,
+            "fractional scrolling home gallery while tip-add is in view must not commit (commits {} -> {})",
+            commits0, rt.stats.commits
+        );
+
+        // Phase 2: tip-add completely past the top edge, already settled on Side::Bottom.
+        rt.update(|_, tx| tx.scroll_to_instant("gallery-scroll-home", 0.0, 1500.0));
+        for _ in 0..6 {
+            drive_home_poll(&mut rt, DT);
+        }
+        let commits1 = rt.stats.commits;
+        for _ in 0..10 {
+            rt.wheel(640.0, 400.0, -17.63);
+            drive_home_poll(&mut rt, DT);
+        }
+        assert_eq!(
+            rt.stats.commits, commits1,
+            "fractional scrolling home gallery past tip-add must not commit (commits {} -> {})",
+            commits1, rt.stats.commits
+        );
     }
 }
 

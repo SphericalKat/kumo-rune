@@ -41,6 +41,29 @@ pub(crate) fn control_box(
     press_enabled: bool,
     grouped: bool,
 ) -> El {
+    // Emit a single leaf rect for static disabled empty boxes so enclosing `layer_opacity(0.5)`
+    // folds inline instead of opening an unfolded `Kind::Layer` that spills spatial scroll scopes.
+    // Keep a zero-margin `size x size` wrapper so callers' `.mt(2.0)` cannot clobber the ring offset,
+    // and require an opaque ring (or transparent fill) so Rune's `border_over` never bleeds `fill`.
+    if !press_enabled
+        && hover.direct.is_none()
+        && hover.group.is_none()
+        && focus.pointer.is_none()
+        && focus.keyboard.is_none()
+        && children.is_empty()
+        && (fill.a == 0.0 || ring.a >= 1.0)
+    {
+        let mut leaf = el()
+            .pin(Some(-1.0), Some(-1.0), Some(-1.0), Some(-1.0))
+            .radius(radius + 1.0)
+            .fill(fill)
+            .border(1.0, ring)
+            .inert();
+        if continuous {
+            leaf = leaf.continuous_corners();
+        }
+        return el().size(size, size).child(leaf);
+    }
     let mut e = row().size(size, size).center().radius(radius);
     if continuous {
         e = e.continuous_corners();
