@@ -6,13 +6,14 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
 
-use rune::{Color, Curve, El, GridTrack, LineFill, Span, Tx, TxHandler, col, el, row};
+use rune::{Anim, Color, Cursor, Curve, El, GridTrack, LineFill, Span, TextStyle, Tx, TxHandler, col, el, row};
+use rune_headless as headless;
 use rune_highlights::{Highlighter, Lang};
 
-use crate::base::{EASE, Size};
+use crate::base::{EASE, PRESS_DOWN, PRESS_UP, SHADOW_XS, instead_of, keyboard_rings, ringed, still};
 use crate::display::browser_focus;
-use crate::type_::MONO_LG;
-use crate::{Button, SyntaxTheme, Theme, Ui};
+use crate::type_::{MONO_LG, XS};
+use crate::{SyntaxTheme, Theme, Ui};
 
 /// The coloured byte ranges of a highlighted block, shared with the cache.
 type ColoredRuns = Rc<[(Range<usize>, Color)]>;
@@ -320,20 +321,79 @@ impl<'a> Code<'a> {
                 }
                 None => TxHandler::any(move |tx| tx.copy(text.clone())),
             };
-            let button =
-                Button::new(label).variant(crate::ButtonVariant::Secondary).size(Size::Sm).on_press(handler).build(k);
-            let wrap = if single {
+            // Keep `done` and `!done` on one keyed button tree so focus stays on the button
+            // across press and 2s expiry, and keep `group_opacity` on leaf siblings (face, label,
+            // and pointer focus ring) so hovering a code block mid-scroll never opens an unfolded
+            // `Kind::Layer` that spills Rune's spatial scroll scope.
+            // Kumo's `transition-opacity` uses Tailwind's default: 150 ms on the same ease.
+            let curve = Curve::tween_proportional(0.15, EASE);
+            let rest = if done { 1.0 } else { 0.0 };
+            let corners = [6.0; 4];
+            let face = ringed(
+                el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).corners(corners).fill(k.base).hover_fill(k.tint),
+                1.0,
+                k.line,
+                SHADOW_XS,
+            )
+            .group_press()
+            .press_fill(k.interact)
+            .press_motion(PRESS_DOWN, PRESS_UP)
+            .group_opacity(rest, 1.0)
+            .group_motion(curve, curve)
+            .group_focus_within("code-copy-btn")
+            .animated_changes()
+            .frame_motion(Anim::INSTANT)
+            .opacity_motion(curve)
+            .a11y_hidden();
+            let font = TextStyle { weight: 500.0, ..XS };
+            let text_leaf = crate::base::say(label.clone(), font, k.text_default)
+                .inert()
+                .a11y_hidden()
+                .group_opacity(rest, 1.0)
+                .group_motion(curve, curve)
+                .group_focus_within("code-copy-btn")
+                .animated_changes()
+                .frame_motion(Anim::INSTANT)
+                .opacity_motion(curve);
+            let pointer_ring = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .corners(corners)
+                .focus_ring(1.0, 0.0, instead_of(k.line, k.focus_soft(), k.canvas))
+                .focus_ring_always()
+                .inert()
+                .a11y_hidden()
+                .group_opacity(rest, 1.0)
+                .group_motion(curve, curve)
+                .group_focus_within("code-copy-btn")
+                .animated_changes()
+                .frame_motion(Anim::INSTANT)
+                .opacity_motion(curve);
+            let kb_ring = el()
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .corners(corners)
+                .focus_ring(2.0, 0.0, k.brand)
+                .inert()
+                .a11y_hidden();
+            let e = row()
+                .h(26.0)
+                .px(8.0)
+                .items_center()
+                .justify_center()
+                .corners(corners)
+                .unselectable()
+                .cursor(Cursor::Pointer)
+                .no_focus_ring()
+                .press_group()
+                .child(face)
+                .child(text_leaf)
+                .child(pointer_ring)
+                .children(keyboard_rings(kb_ring));
+            let button = headless::Button::new(still(e)).label(label).on_press(handler).build().key("code-copy-btn");
+            if single {
                 row().px(8.0).shrink_by(0.0).child(button)
             } else {
                 let (top, right) = if plain { (0.0, 0.0) } else { (8.0, 8.0) };
                 el().pin(None, Some(top), Some(right), None).child(button)
-            };
-            if done {
-                wrap
-            } else {
-                // Kumo's `transition-opacity` uses Tailwind's default: 150 ms on the same ease.
-                let curve = Curve::tween_proportional(0.15, EASE);
-                wrap.group_opacity(0.0, 1.0).group_motion(curve, curve)
             }
         } else {
             el()

@@ -562,7 +562,7 @@ mod perf_tests {
             drive_poll(&mut rt, DT);
             let commits0 = rt.stats.commits.max(commits0);
             for _ in 0..8 {
-                rt.wheel(200.0, 200.0, -10.0);
+                rt.wheel(200.0, 200.0, -10.37);
                 drive_poll(&mut rt, DT);
             }
             assert_eq!(
@@ -578,7 +578,7 @@ mod perf_tests {
             audit.pointer_move(200.0, 200.0);
             drive_poll(&mut audit, AUDIT_DT);
             for _ in 0..8 {
-                audit.wheel(200.0, 200.0, -10.0);
+                audit.wheel(200.0, 200.0, -10.37);
                 drive_poll(&mut audit, AUDIT_DT);
             }
             assert!(
@@ -971,6 +971,738 @@ mod perf_tests {
         assert!(
             rt.elements().iter().any(|e| e.key.as_deref() == Some("dd-content")),
             "dropdown should reappear once its trigger scrolls back into view"
+        );
+    }
+
+    fn tabs_bounce_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let layer = Vec::new();
+        let tabs = Tabs::new(&s.ui, "tb", "Sections", 0)
+            .tab("Overview")
+            .tab("Analytics")
+            .tab("Settings")
+            .tab("Deployments")
+            .tab("Domains")
+            .tab("Logs")
+            .build(k);
+        root_themed(col().size(200.0, 100.0).child(tabs), layer, k)
+    }
+
+    #[test]
+    fn tabs_phased_overscroll_bounces_without_view_commits() {
+        let mut rt = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.set_trackpad_momentum(true);
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_before = rect_of(&rt, "tb-tab-0");
+        let commits0 = rt.stats.commits;
+        let t0 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(60.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t0)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let tab_pulled = rect_of(&rt, "tb-tab-0");
+        assert!(
+            tab_pulled[0] > tab_before[0] + 1.0,
+            "Tabs should bounce past left edge on phased trackpad pull (before={tab_before:?}, pulled={tab_pulled:?})"
+        );
+        let t1 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(t1)),
+        );
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_after = rect_of(&rt, "tb-tab-0");
+        assert!(
+            (tab_after[0] - tab_before[0]).abs() < 0.5,
+            "Tabs should rebound back to 0.0 (before={tab_before:?}, after={tab_after:?})"
+        );
+        assert_eq!(rt.stats.commits, commits0, "Tabs phased overscroll and rebound must commit zero times");
+
+        let mut audit = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        audit.set_trackpad_momentum(true);
+        for _ in 0..8 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        let a0 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(60.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(a0)),
+        );
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        let a1 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(100.0, tab_before[1] + tab_before[3] * 0.5)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(a1)),
+        );
+        for _ in 0..4 {
+            drive_poll_generic(&mut audit, AUDIT_DT);
+        }
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings during Tabs bounce: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    #[test]
+    fn flow_trackpad_pan_accumulates_deltas_and_coasts_cleanly() {
+        let mut rt = Runtime::new(ChartToastApp::new(), flow_canvas_view, (220.0, 200.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..10 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        // Hover the canvas so scrollbar thumbs are visible and active during pan + coast.
+        rt.pointer_move(110.0, 100.0);
+        drive_poll_generic(&mut rt, DT);
+        assert!(rt.state.ui.flow.get("panflow").is_some_and(|m| m.hover), "canvas should be hovered");
+        let min_x = rt.state.ui.flow.get("panflow").map_or(0.0, |m| {
+            let content_w = m.nodes.values().map(|n| n.width).sum::<f32>() + 64.0 * 2.0;
+            (m.wrapper.unwrap()[2] - 32.0 - content_w).min(0.0)
+        });
+        assert!(min_x < -40.0, "expected overflowing horizontal Flow canvas (min_x={min_x})");
+        let node0_x0 = rect_of(&rt, "panflow-node-0")[0];
+        let thumb_x0 = rect_of(&rt, "panflow-hthumb")[0];
+        let commits0 = rt.stats.commits;
+
+        // Two wheel events dispatched in the same frame must accumulate against live mem.pan.
+        let t0 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-15.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t0)),
+        );
+        rt.wheel_event(
+            rune::WheelEvent::new(-20.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t0 + 0.016)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let pan_accum = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        assert!(
+            (pan_accum - (-35.0)).abs() < 0.01,
+            "two same-frame deltas should accumulate to -35.0 (got {pan_accum})"
+        );
+        let node0_x1 = rect_of(&rt, "panflow-node-0")[0];
+        let thumb_x1 = rect_of(&rt, "panflow-hthumb")[0];
+        assert!(
+            (node0_x1 - (node0_x0 - 35.0)).abs() < 1.0,
+            "node-0 should move live with pan.0 ({node0_x0} -> {node0_x1}, pan={pan_accum})"
+        );
+        assert!(thumb_x1 > thumb_x0 + 1.0, "horizontal thumb should move live with pan.0 ({thumb_x0} -> {thumb_x1})");
+
+        // Phased trackpad flick should start coasting on Ended, glide further, and settle clamped in [min_x, 0].
+        drive_poll_generic(&mut rt, DT);
+        let t1 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-10.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t1)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let t2 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-16.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t2)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let pan_before_release = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        let thumb_before_release = rect_of(&rt, "panflow-hthumb")[0];
+        let t3 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(t3)),
+        );
+        drive_poll_generic(&mut rt, DT);
+        let coasting_after_end = rt.state.ui.flow.get("panflow").unwrap().coasting;
+        assert!(coasting_after_end, "trackpad flick should start coasting on GesturePhase::Ended");
+
+        drive_poll_generic(&mut rt, DT);
+        let pan_mid_coast = rt.state.ui.flow.get("panflow").unwrap().pan.0;
+        let thumb_mid_coast = rect_of(&rt, "panflow-hthumb")[0];
+        assert!(
+            pan_mid_coast < pan_before_release,
+            "Flow pan should keep gliding after release (release={pan_before_release}, mid={pan_mid_coast})"
+        );
+        assert!(
+            thumb_mid_coast > thumb_before_release,
+            "horizontal thumb should keep gliding during coast ({thumb_before_release} -> {thumb_mid_coast})"
+        );
+        assert!(
+            pan_mid_coast >= min_x,
+            "Flow coast must stay clamped within [min_x, 0] (min_x={min_x}, mid={pan_mid_coast})"
+        );
+
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let mem = rt.state.ui.flow.get("panflow").unwrap();
+        assert!(!mem.coasting, "Flow coast should settle within 60 frames");
+        assert_eq!(mem.vel, (0.0, 0.0), "Flow velocity should reset to zero once settled");
+        assert!(
+            mem.pan.0 >= min_x && mem.pan.0 <= 0.0,
+            "Flow pan must end clamped within [{min_x}, 0] (got {})",
+            mem.pan.0
+        );
+        assert_eq!(rt.stats.commits, commits0, "Flow hovered wheel panning and coasting must commit zero times");
+
+        let mut audit = Runtime::new(ChartToastApp::new(), flow_canvas_view, (220.0, 200.0), Env::new(true, 1.0));
+        for _ in 0..10 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        audit.pointer_move(110.0, 100.0);
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        let a0 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(-15.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(a0)),
+        );
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        let a1 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(-20.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(a1)),
+        );
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        let a2 = audit.clock();
+        audit.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(110.0, 100.0)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(a2)),
+        );
+        for _ in 0..4 {
+            drive_poll_generic(&mut audit, AUDIT_DT);
+        }
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings during Flow pan/coast: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    #[test]
+    fn tabs_interior_scroll_commits_zero_times() {
+        let mut rt = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab = rect_of(&rt, "tb-tab-0");
+        let mid_y = tab[1] + tab[3] * 0.5;
+        // Move past the 48pt left fade ramp into the interior.
+        rt.wheel_event(rune::WheelEvent::new(-80.0, 0.0).at(100.0, mid_y).precise(true));
+        for _ in 0..4 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let st = rt.state.ui.tabs.get("tb").expect("tabs scroll state");
+        assert!(
+            st.offset > 48.0 && st.max - st.offset > 48.0,
+            "expected interior scroll range (offset={}, max={})",
+            st.offset,
+            st.max
+        );
+        let commits0 = rt.stats.commits;
+        let offset0 = st.offset;
+        rt.wheel_event(rune::WheelEvent::new(-40.0, 0.0).at(100.0, mid_y).precise(true));
+        for _ in 0..4 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let offset1 = rt.state.ui.tabs.get("tb").unwrap().offset;
+        assert!(offset1 > offset0 + 10.0, "tabs should have scrolled further inside interior ({offset0} -> {offset1})");
+        assert_eq!(rt.stats.commits, commits0, "tabs interior scroll must commit zero times");
+
+        let mut audit = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        audit.wheel_event(rune::WheelEvent::new(-80.0, 0.0).at(100.0, mid_y).precise(true));
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        audit.wheel_event(rune::WheelEvent::new(-40.0, 0.0).at(100.0, mid_y).precise(true));
+        for _ in 0..3 {
+            drive_poll_generic(&mut audit, AUDIT_DT);
+        }
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported stale view warnings during Tabs interior scroll: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    fn code_and_disabled_checkbox_view(s: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let layer = Vec::new();
+        let cb = Checkbox::new("Disabled option", false).disabled(true).build(k);
+        let code = Code::new("fn hello() {\n    println!(\"hi\");\n}\n")
+            .show_copy_button(true)
+            .copies(&s.ui, "perf-code")
+            .build(k)
+            .key("perf-code-block");
+        let content = col().w_full().gap(16.0).padding(16.0).child(cb).child(code).child(el().w_full().h(600.0));
+        let scroll = col().key("perf-cb-scroll").size(400.0, 300.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(scroll, layer, k)
+    }
+
+    #[test]
+    fn code_copy_hover_and_disabled_checkbox_keep_spatial_scroll_fast_path() {
+        let mut rt =
+            Runtime::new(ChartToastApp::new(), code_and_disabled_checkbox_view, (400.0, 300.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let code_rect = rect_of(&rt, "perf-code-block");
+        let cx = code_rect[0] + code_rect[2] * 0.5;
+        let cy = code_rect[1] + code_rect[3] * 0.5;
+
+        let check_no_spill = |rt: &Runtime<ChartToastApp>, phase: &str| {
+            assert!(
+                !rt.spatial_nodes().is_empty() && rt.has_non_identity_spatial_nodes(),
+                "{phase}: expected active non-identity spatial scroll nodes"
+            );
+            assert!(
+                !rt.has_layer_effects_in_chunks(),
+                "{phase}: unexpected layer effects inside spatial scroll chunks"
+            );
+            assert!(
+                !rt.instances().iter().any(|i| i.kind() == Some(rune::render::Kind::Layer)),
+                "{phase}: unfolded Kind::Layer emitted while hovering Code copy button / disabled Checkbox"
+            );
+        };
+
+        // Step at DT across hover fade-in, hovered scroll, and fade-out scroll.
+        rt.pointer_move(cx, cy);
+        for step in 0..6 {
+            drive_poll_generic(&mut rt, DT);
+            if step == 3 {
+                rt.wheel_event(rune::WheelEvent::new(0.0, -24.0).at(cx, cy).precise(true));
+                drive_poll_generic(&mut rt, DT);
+            }
+            check_no_spill(&rt, "hover fade-in");
+        }
+        rt.pointer_move(10.0, 290.0);
+        for step in 0..6 {
+            drive_poll_generic(&mut rt, DT);
+            if step == 3 {
+                rt.wheel_event(rune::WheelEvent::new(0.0, -24.0).at(200.0, 150.0).precise(true));
+                drive_poll_generic(&mut rt, DT);
+            }
+            check_no_spill(&rt, "hover fade-out");
+        }
+
+        let mut audit =
+            Runtime::new(ChartToastApp::new(), code_and_disabled_checkbox_view, (400.0, 300.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        audit.pointer_move(cx, cy);
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        audit.wheel_event(rune::WheelEvent::new(0.0, -40.0).at(cx, cy).precise(true));
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        audit.pointer_move(10.0, 290.0);
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        audit.wheel_event(rune::WheelEvent::new(0.0, -40.0).at(200.0, 150.0).precise(true));
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "live_only audit reported warnings with Code copy hover + disabled Checkbox: {:?}",
+            audit.live_only_warnings()
+        );
+    }
+
+    fn checkbox_alignment_view(_: &ChartToastApp, _: &mut Cx<ChartToastApp>) -> rune::El {
+        let k = Theme::light();
+        let enabled = Checkbox::new("Enabled", false).build(k).key("cb-enabled");
+        let disabled = Checkbox::new("Disabled", false).disabled(true).build(k).key("cb-disabled");
+        root_themed(col().size(300.0, 200.0).gap(12.0).child(enabled).child(disabled), Vec::new(), k)
+    }
+
+    #[test]
+    fn disabled_checkbox_matches_enabled_alignment_and_size() {
+        let mut rt = Runtime::new(ChartToastApp::new(), checkbox_alignment_view, (300.0, 200.0), Env::new(true, 1.0));
+        for _ in 0..4 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let en = rect_of(&rt, "cb-enabled");
+        let dis = rect_of(&rt, "cb-disabled");
+        assert!(
+            (en[3] - dis[3]).abs() < 0.01,
+            "disabled Checkbox outer height must match enabled (en={en:?}, dis={dis:?})"
+        );
+        let els = rt.elements();
+        let en_box = els.iter().find(|e| e.path.contains("cb-enabled") && e.rect[2] == 16.0).expect("enabled box");
+        let dis_box = els.iter().find(|e| e.path.contains("cb-disabled") && e.rect[2] == 16.0).expect("disabled box");
+        let en_rel_y = en_box.rect[1] - en[1];
+        let dis_rel_y = dis_box.rect[1] - dis[1];
+        assert!(
+            (en_rel_y - dis_rel_y).abs() < 0.01 && (en_box.rect[3] - dis_box.rect[3]).abs() < 0.01,
+            "disabled Checkbox box alignment must match enabled (en_rel_y={en_rel_y}, dis_rel_y={dis_rel_y}, en_box={:?}, dis_box={:?})",
+            en_box.rect,
+            dis_box.rect
+        );
+    }
+
+    #[test]
+    fn code_copy_button_keeps_focus_and_fades_out_including_pointer_ring() {
+        let mut rt =
+            Runtime::new(ChartToastApp::new(), code_and_disabled_checkbox_view, (400.0, 300.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        // Tab into Code scroller, then Tab to the copy button.
+        let key_ev = |key| rune::KeyEvent { key, mods: rune::Mods::default() };
+        let focused_key =
+            |rt: &Runtime<ChartToastApp>| rt.elements().into_iter().find(|e| e.focused).and_then(|e| e.key);
+        rt.key(key_ev(rune::Key::Tab));
+        drive_poll_generic(&mut rt, DT);
+        rt.key(key_ev(rune::Key::Tab));
+        drive_poll_generic(&mut rt, DT);
+        assert_eq!(focused_key(&rt).as_deref(), Some("code-copy-btn"), "Tab should focus code-copy-btn");
+        for _ in 0..12 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        // Activating Copy via Enter must keep focus on code-copy-btn and mark copied after clipboard ack.
+        rt.key(key_ev(rune::Key::Enter));
+        drive_poll_generic(&mut rt, DT);
+        if let Some(write) = rt.take_copy_request() {
+            rt.complete_copy(write.id().unwrap(), Ok(()));
+        }
+        for _ in 0..4 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        assert!(rt.state.ui.is_copied("perf-code"), "copy button should enter copied state");
+        assert_eq!(
+            focused_key(&rt).as_deref(),
+            Some("code-copy-btn"),
+            "copy button must retain focus after activating Copy"
+        );
+        // Click Copy (re-triggers copied state with pointer focus) and move pointer out so we can
+        // verify both 150ms fade-out after 2s expiry AND that pointer_ring fades out too.
+        let btn = rect_of(&rt, "code-copy-btn");
+        rt.pointer_down(btn[0] + btn[2] * 0.5, btn[1] + btn[3] * 0.5);
+        drive_poll_generic(&mut rt, DT);
+        rt.pointer_up(btn[0] + btn[2] * 0.5, btn[1] + btn[3] * 0.5);
+        drive_poll_generic(&mut rt, DT);
+        if let Some(write) = rt.take_copy_request() {
+            rt.complete_copy(write.id().unwrap(), Ok(()));
+        }
+        drive_poll_generic(&mut rt, DT);
+        assert!(rt.state.ui.is_copied("perf-code"), "clicking copy button should set copied state");
+        let start = rt.clock();
+        rt.pointer_move(10.0, 290.0);
+        // Advance just past 2.0s expiry (+2.06s) so the 150ms fade-out is mid-flight.
+        while rt.clock() < start + 2.06 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let btn_path = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("code-copy-btn")).unwrap().path;
+        let child_prefix = format!("{btn_path}/");
+        let mid_children: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.path.starts_with(&child_prefix) && !e.path[child_prefix.len()..].contains('/'))
+            .collect();
+        let mid_opacities: Vec<f32> = mid_children.iter().map(|e| e.opacity).collect();
+        assert!(
+            mid_opacities.iter().any(|&o| o > 0.05 && o < 0.95),
+            "copy button should fade out smoothly over 150ms after 2s expiry (mid opacities={mid_opacities:?})"
+        );
+        // After the 150ms fade settles, face, label, and pointer_ring must all be hidden.
+        for _ in 0..20 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let settled_children: Vec<_> = rt
+            .elements()
+            .into_iter()
+            .filter(|e| e.path.starts_with(&child_prefix) && !e.path[child_prefix.len()..].contains('/'))
+            .take(3)
+            .collect();
+        assert_eq!(settled_children.len(), 3, "expected face, label, and pointer_ring children");
+        assert!(
+            settled_children.iter().all(|e| e.opacity <= 0.01),
+            "face, label, and pointer_ring must all fade to 0.0 when unhovered and !done (settled={:?})",
+            settled_children.iter().map(|e| (&e.path, e.opacity)).collect::<Vec<_>>()
+        );
+    }
+
+    struct FlowNestedApp {
+        ui: Ui,
+        extra: bool,
+    }
+
+    impl FlowNestedApp {
+        fn new() -> Self {
+            Self { ui: Ui::new(|s: &mut Self| &mut s.ui), extra: false }
+        }
+    }
+
+    fn flow_nested_view(s: &FlowNestedApp, _: &mut Cx<FlowNestedApp>) -> rune::El {
+        let k = Theme::light();
+        let mut layer = Vec::new();
+        let mut f = Flow::new(&s.ui, "nestflow").border(1.0, k.line).canvas(true).node("One").node("Two").node("Three");
+        if s.extra {
+            f = f.node("Four").node("Five").node("Six");
+        }
+        let flow = f.build(k, &mut layer);
+        let content = col().w_full().child(col().w_full().h(200.0).child(flow)).child(el().w_full().h(600.0));
+        let scroll = col().key("outer-scroll").size(220.0, 200.0).scroll(ScrollSpec::default()).child(content);
+        root_themed(scroll, layer, k)
+    }
+
+    fn drive_poll_nested(rt: &mut Runtime<FlowNestedApp>, dt: f64) {
+        rt.frame(dt);
+        let clock = rt.clock();
+        rt.update_if(|s, tx| s.ui.poll(clock, tx));
+        rt.frame(0.0);
+    }
+
+    #[test]
+    fn flow_nested_scroll_passthrough_shift_cancel_border_drag_and_resize() {
+        let mut rt = Runtime::new(FlowNestedApp::new(), flow_nested_view, (220.0, 200.0), Env::new(true, 1.0));
+        rt.check_live_only(false);
+        for _ in 0..10 {
+            drive_poll_nested(&mut rt, DT);
+        }
+
+        // 1. Vertical trackpad swipe with slight lateral jitter over horizontal Flow must scroll outer viewport.
+        let outer_before = rect_of(&rt, "nestflow-node-0")[1];
+        let t0 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-0.5, -40.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t0)),
+        );
+        drive_poll_nested(&mut rt, DT);
+        rt.wheel_event(
+            rune::WheelEvent::new(-0.5, -40.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t0 + 0.016)),
+        );
+        drive_poll_nested(&mut rt, DT);
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Ended)
+                .precise(true)
+                .time(Some(t0 + 0.032)),
+        );
+        for _ in 0..4 {
+            drive_poll_nested(&mut rt, DT);
+        }
+        let outer_after = rect_of(&rt, "nestflow-node-0")[1];
+        assert!(
+            outer_after < outer_before - 20.0,
+            "vertical swipe with lateral jitter over horizontal Flow must scroll outer viewport ({outer_before} -> {outer_after})"
+        );
+        assert_eq!(rt.state.ui.flow.get("nestflow").unwrap().pan.0, 0.0, "Flow must not lock perpendicular swipe");
+
+        // Scroll outer viewport back to top for remaining checks.
+        rt.update(|_, tx| tx.scroll_to_instant("outer-scroll", 0.0, 0.0));
+        for _ in 0..4 {
+            drive_poll_nested(&mut rt, DT);
+        }
+
+        // 2. Shift + vertical wheel pans Flow horizontally.
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, -30.0)
+                .at(110.0, 80.0)
+                .mods(rune::Mods { shift: true, ..Default::default() })
+                .precise(true),
+        );
+        drive_poll_nested(&mut rt, DT);
+        let pan_after_shift = rt.state.ui.flow.get("nestflow").unwrap().pan.0;
+        assert!(
+            (pan_after_shift - (-30.0)).abs() < 0.01,
+            "Shift+wheel should pan horizontal Flow by -30.0 (got {pan_after_shift})"
+        );
+
+        // 3. Drag starting on a panned node inside a bordered Flow must not pan.
+        let n1 = rect_of(&rt, "nestflow-node-1");
+        rt.pointer_down(n1[0] + n1[2] * 0.5, n1[1] + n1[3] * 0.5);
+        drive_poll_nested(&mut rt, DT);
+        rt.pointer_move(n1[0] + n1[2] * 0.5 - 10.0, n1[1] + n1[3] * 0.5);
+        drive_poll_nested(&mut rt, DT);
+        rt.pointer_move(n1[0] + n1[2] * 0.5 - 50.0, n1[1] + n1[3] * 0.5);
+        drive_poll_nested(&mut rt, DT);
+        rt.pointer_up(n1[0] + n1[2] * 0.5 - 50.0, n1[1] + n1[3] * 0.5);
+        drive_poll_nested(&mut rt, DT);
+        assert_eq!(
+            rt.state.ui.flow.get("nestflow").unwrap().pan.0,
+            pan_after_shift,
+            "dragging on a panned node inside bordered Flow must not pan"
+        );
+
+        // 4. Cancelled GesturePhase::Ended stops active coasting immediately.
+        let t1 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-12.0, 0.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Began)
+                .precise(true)
+                .time(Some(t1)),
+        );
+        drive_poll_nested(&mut rt, DT);
+        let t2 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(-20.0, 0.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Moved)
+                .precise(true)
+                .time(Some(t2)),
+        );
+        drive_poll_nested(&mut rt, DT);
+        let t3 = rt.clock();
+        rt.wheel_event(
+            rune::WheelEvent::new(0.0, 0.0)
+                .at(110.0, 80.0)
+                .phase(rune::GesturePhase::Ended)
+                .cancelled(true)
+                .precise(true)
+                .time(Some(t3)),
+        );
+        drive_poll_nested(&mut rt, DT);
+        let mem = rt.state.ui.flow.get("nestflow").unwrap();
+        assert!(!mem.coasting && mem.vel == (0.0, 0.0), "cancelled Ended must stop coast and reset vel");
+
+        // 5. Dynamic node growth updates thumb fraction and bounds without OS window resize,
+        // and shrinking back clamps live_offset so content is never stranded out of bounds.
+        let (_, _, _, hfrac_before) = mem.metrics.get();
+        let bx_before = mem.metrics.get().0;
+        let initial_x = rect_of(&rt, "nestflow-node-0")[0] - pan_after_shift;
+        rt.update(|s, _| s.extra = true);
+        for _ in 0..8 {
+            drive_poll_nested(&mut rt, DT);
+        }
+        let (bx_after, _, _, hfrac_after) = rt.state.ui.flow.get("nestflow").unwrap().metrics.get();
+        assert!(
+            bx_after < bx_before - 50.0 && hfrac_after < hfrac_before,
+            "adding Flow nodes must update metrics without window resize (bx: {bx_before} -> {bx_after}, hfrac: {hfrac_before} -> {hfrac_after})"
+        );
+        rt.wheel_event(rune::WheelEvent::new(bx_after, 0.0).at(110.0, 80.0).precise(true));
+        drive_poll_nested(&mut rt, DT);
+        let x_panned_far = rect_of(&rt, "nestflow-node-0")[0];
+        assert!(
+            x_panned_far < initial_x + bx_before - 10.0,
+            "panning grown Flow should reach past old bounds (x: {x_panned_far}, initial_x + bx_before: {})",
+            initial_x + bx_before
+        );
+        rt.update(|s, _| s.extra = false);
+        for _ in 0..8 {
+            drive_poll_nested(&mut rt, DT);
+        }
+        let x_after_shrink = rect_of(&rt, "nestflow-node-0")[0];
+        assert!(
+            x_after_shrink >= initial_x + bx_before - 1.0,
+            "shrinking Flow must clamp live_offset back into bounds (x: {x_after_shrink}, min allowed: {})",
+            initial_x + bx_before
+        );
+    }
+
+    #[test]
+    fn tabs_web_bounce_right_edge_and_subpixel_fade_ramp() {
+        let mut rt = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        rt.set_web_trackpad_bounce(true);
+        rt.check_live_only(false);
+        for _ in 0..8 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_before = rect_of(&rt, "tb-tab-0");
+        let mid_y = tab_before[1] + tab_before[3] * 0.5;
+        let commits0 = rt.stats.commits;
+
+        // Unphased web trackpad bounce at left edge, then 100ms+ idle rebound with 0 commits.
+        let t0 = rt.clock();
+        rt.web_wheel_event(rune::WheelEvent::new(50.0, 0.0).at(100.0, mid_y).precise(true).time(Some(t0)));
+        drive_poll_generic(&mut rt, DT);
+        let tab_pulled = rect_of(&rt, "tb-tab-0");
+        assert!(
+            tab_pulled[0] > tab_before[0] + 1.0,
+            "web unphased pull should bounce left edge ({tab_before:?} -> {tab_pulled:?})"
+        );
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let tab_after = rect_of(&rt, "tb-tab-0");
+        assert!(
+            (tab_after[0] - tab_before[0]).abs() < 0.5,
+            "web unphased bounce should rebound cleanly ({tab_before:?} -> {tab_after:?})"
+        );
+        assert_eq!(rt.stats.commits, commits0, "web unphased left bounce must commit zero times");
+
+        // Scroll to right edge and bounce past max with 0 commits while overscrolling.
+        let max_scroll = rt.state.ui.tabs.get("tb").unwrap().max;
+        rt.web_wheel_event(rune::WheelEvent::new(-(max_scroll + 40.0), 0.0).at(100.0, mid_y).precise(true));
+        for _ in 0..10 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        let right_base = rect_of(&rt, "tb-tab-0")[0];
+        let commits_right = rt.stats.commits;
+        let tr = rt.clock();
+        rt.web_wheel_event(rune::WheelEvent::new(-50.0, 0.0).at(100.0, mid_y).precise(true).time(Some(tr)));
+        drive_poll_generic(&mut rt, DT);
+        let right_pulled = rect_of(&rt, "tb-tab-0")[0];
+        assert!(right_pulled < right_base - 1.0, "Tabs should bounce past right edge ({right_base} -> {right_pulled})");
+        for _ in 0..60 {
+            drive_poll_generic(&mut rt, DT);
+        }
+        assert_eq!(rt.stats.commits, commits_right, "right-edge bounce must commit zero times");
+
+        // Sub-0.01/frame fade ramp drift check under live_only auditor.
+        let mut audit = Runtime::new(ChartToastApp::new(), tabs_bounce_view, (200.0, 100.0), Env::new(true, 1.0));
+        for _ in 0..8 {
+            drive_poll_generic(&mut audit, DT);
+        }
+        audit.wheel_event(rune::WheelEvent::new(-10.0, 0.0).at(100.0, mid_y).precise(true));
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        for _ in 0..10 {
+            audit.wheel_event(rune::WheelEvent::new(-0.005, 0.0).at(100.0, mid_y).precise(true));
+            drive_poll_generic(&mut audit, DT);
+        }
+        drive_poll_generic(&mut audit, AUDIT_DT);
+        assert!(
+            audit.live_only_warnings().is_empty(),
+            "sub-0.01 fade-ramp scroll must not drift under live_only: {:?}",
+            audit.live_only_warnings()
         );
     }
 }

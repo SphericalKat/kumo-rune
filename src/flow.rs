@@ -1,9 +1,11 @@
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::time::Duration;
 
 use rune::{
-    BoolHandler, Color, Cursor, Drag, DragHandler, El, LayoutHandler, LineCap, LineJoin, Phase, Shape, StrokeStyle,
-    TextStyle, WheelEvent, WheelHandler, col, el,
+    BoolHandler, Color, Cursor, Drag, DragHandler, El, GesturePhase, LayoutHandler, LineCap, LineJoin, Live, Phase,
+    Shape, StrokeStyle, TextStyle, Tx, WheelEvent, WheelHandler, col, el,
 };
 
 use crate::base::{On, SHADOW_SM, fade, on, ringed, say};
@@ -46,17 +48,109 @@ pub enum FlowParallelAlign {
     End,
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(crate) struct FlowMemory {
     pub(crate) nodes: HashMap<String, FlowMeasure>,
     pub(crate) node_rects: HashMap<String, [f32; 4]>,
     pub(crate) anchors: HashMap<(String, u8), f32>,
     pub(crate) wrapper: Option<[f32; 4]>,
+    /// `(bounds_x, bounds_y, vthumb_frac, hthumb_frac)` refreshed directly in `Flow::build` and
+    /// wrapper layout so scrollbar thumb travel and coast clamping stay current across dynamic
+    /// content/wrapper resizes without waiting for window-edge track layout callbacks.
+    pub(crate) metrics: Cell<(f32, f32, f32, f32)>,
     pub(crate) pan: (f32, f32),
+    pub(crate) live_offset: Live<[f32; 2]>,
+    pub(crate) live_vthumb: Live<[f32; 2]>,
+    pub(crate) live_hthumb: Live<[f32; 2]>,
+    pub(crate) vtrack_h: f32,
+    pub(crate) htrack_w: f32,
+    pub(crate) vel: (f32, f32),
+    pub(crate) last_wheel_at: f64,
+    pub(crate) coasting: bool,
+    pub(crate) last_coast_at: f64,
     pub(crate) panning: bool,
     pub(crate) hover: bool,
     pub(crate) overflow: (bool, bool),
     pub(crate) overflow_set: bool,
+}
+
+impl Default for FlowMemory {
+    fn default() -> Self {
+        FlowMemory {
+            nodes: HashMap::new(),
+            node_rects: HashMap::new(),
+            anchors: HashMap::new(),
+            wrapper: None,
+            metrics: Cell::new((0.0, 0.0, 0.0, 0.0)),
+            pan: (0.0, 0.0),
+            live_offset: Live::new([0.0, 0.0]),
+            live_vthumb: Live::new([0.0, 0.0]),
+            live_hthumb: Live::new([0.0, 0.0]),
+            vtrack_h: 0.0,
+            htrack_w: 0.0,
+            vel: (0.0, 0.0),
+            last_wheel_at: 0.0,
+            coasting: false,
+            last_coast_at: 0.0,
+            panning: false,
+            hover: false,
+            overflow: (false, false),
+            overflow_set: false,
+        }
+    }
+}
+
+impl FlowMemory {
+    pub(crate) fn sync_live(&self) {
+        let (bx, by, vf, hf) = self.metrics.get();
+        let px = self.pan.0.clamp(bx.min(0.0), 0.0);
+        let py = self.pan.1.clamp(by.min(0.0), 0.0);
+        self.live_offset.set([px, py]);
+        let vy = if by < 0.0 { (py / by).clamp(0.0, 1.0) * (self.vtrack_h * (1.0 - vf)).max(0.0) } else { 0.0 };
+        let hx = if bx < 0.0 { (px / bx).clamp(0.0, 1.0) * (self.htrack_w * (1.0 - hf)).max(0.0) } else { 0.0 };
+        self.live_vthumb.set([0.0, vy]);
+        self.live_hthumb.set([hx, 0.0]);
+    }
+}
+
+pub(crate) fn poll(flows: &mut HashMap<String, FlowMemory>, clock: f64, tx: &mut Tx) -> bool {
+    let mut any_coasting = false;
+    for mem in flows.values_mut() {
+        if !mem.coasting {
+            continue;
+        }
+        let dt = (clock - mem.last_coast_at).clamp(0.0, 0.05) as f32;
+        mem.last_coast_at = clock;
+        let k = 4.5f32;
+        let decay = (-k * dt).exp();
+        let factor = if dt > 0.0 { (1.0 - decay) / k } else { 0.0 };
+        let (bx, by, _, _) = mem.metrics.get();
+        let min_x = bx.min(0.0);
+        let min_y = by.min(0.0);
+        let nx = (mem.pan.0 + mem.vel.0 * factor).clamp(min_x, 0.0);
+        let ny = (mem.pan.1 + mem.vel.1 * factor).clamp(min_y, 0.0);
+        let moved = (nx - mem.pan.0).abs() > 0.01 || (ny - mem.pan.1).abs() > 0.01;
+        let (vx, vy) = if dt > 0.0 {
+            let vx = if mem.vel.0 != 0.0 && (nx - mem.pan.0).abs() <= 0.001 { 0.0 } else { mem.vel.0 * decay };
+            let vy = if mem.vel.1 != 0.0 && (ny - mem.pan.1).abs() <= 0.001 { 0.0 } else { mem.vel.1 * decay };
+            (vx, vy)
+        } else {
+            mem.vel
+        };
+        mem.pan = (nx, ny);
+        mem.sync_live();
+        mem.vel = (vx, vy);
+        if vx.hypot(vy) < 12.0 || (!moved && dt > 0.0) {
+            mem.vel = (0.0, 0.0);
+            mem.coasting = false;
+        } else {
+            any_coasting = true;
+        }
+    }
+    if any_coasting {
+        tx.wake_after(Duration::ZERO);
+    }
+    false
 }
 
 #[derive(Clone, Copy, Default)]
@@ -384,7 +478,9 @@ impl<'a> Flow<'a> {
         let bounds = mem.wrapper.map(|_| (bounds_x, bounds_y));
         let pan_x = mem.pan.0.clamp(bounds_x.min(0.0), 0.0);
         let pan_y = mem.pan.1.clamp(bounds_y.min(0.0), 0.0);
-        let can_pan = self.canvas && (bounds_x < 0.0 || bounds_y < 0.0);
+        let can_x = bounds_x < 0.0;
+        let can_y = bounds_y < 0.0;
+        let can_pan = self.canvas && (can_x || can_y);
 
         for (id, node) in &nodes {
             let has_start = node.anchors.iter().any(|a| matches!(a.kind, AnchorType::Both | AnchorType::Start));
@@ -459,9 +555,14 @@ impl<'a> Flow<'a> {
             .w(content_w)
             .h(content_h)
             .ml(center_ml)
-            .offset(pan_x, pan_y)
             .children(node_els)
             .child(overlay);
+        let content = if let Some(m) = self.ui.flow.get(&self.key) {
+            m.live_offset.set([pan_x, pan_y]);
+            content.live_offset(&m.live_offset)
+        } else {
+            content.offset(pan_x, pan_y)
+        };
         let mut wrapper = el()
             .grow(1.0)
             .shrink()
@@ -501,6 +602,12 @@ impl<'a> Flow<'a> {
                     mem.wrapper.is_none_or(|old| (old[2] - rect[2]).abs() > 0.01 || (old[3] - rect[3]).abs() > 0.01);
                 mem.wrapper = Some(rect);
                 if size_changed {
+                    let bx = (rect[2] - pad_x * 2.0 - content_w).min(0.0);
+                    let by = (rect[3] - pad_y * 2.0 - content_h).min(0.0);
+                    let (_, _, vf, hf) = mem.metrics.get();
+                    mem.metrics.set((bx, by, vf, hf));
+                    mem.pan = (mem.pan.0.clamp(bx, 0.0), mem.pan.1.clamp(by, 0.0));
+                    mem.sync_live();
                     rebuild = true;
                 }
                 if canvas {
@@ -534,6 +641,7 @@ impl<'a> Flow<'a> {
                     tx.live_only();
                 }
             }));
+            let border_w = self.border.map_or(0.0, |(w, _)| w);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             // Behind the nodes, not around them: Rune gives a drag to the element around a text, which then cannot be selected.
             let ground = el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0));
@@ -549,8 +657,8 @@ impl<'a> Flow<'a> {
                                     if !current_ids.contains(id) {
                                         return false;
                                     }
-                                    let rx = r[0] - wx + pan.0;
-                                    let ry = r[1] - wy + pan.1;
+                                    let rx = r[0] - wx - border_w + pan.0;
+                                    let ry = r[1] - wy - border_w + pan.1;
                                     drag.start_x >= rx
                                         && drag.start_x <= rx + r[2]
                                         && drag.start_y >= ry
@@ -563,6 +671,10 @@ impl<'a> Flow<'a> {
                             drag.data = 1.0;
                             tx.live_only();
                             return;
+                        }
+                        if let Some(mem) = ui.flow.get_mut(&key) {
+                            mem.coasting = false;
+                            mem.vel = (0.0, 0.0);
                         }
                         drag.data = 0.0;
                         drag.set_data_xy([start_pan.0, start_pan.1]);
@@ -602,9 +714,11 @@ impl<'a> Flow<'a> {
                         let mem = ui.flow.entry(key.clone()).or_default();
                         if mem.pan != (nx, ny) {
                             mem.pan = (nx, ny);
-                        } else {
-                            tx.live_only();
+                            let (_, _, vf, hf) = mem.metrics.get();
+                            mem.metrics.set((min_x, min_y, vf, hf));
+                            mem.sync_live();
                         }
+                        tx.live_only();
                     }
                     Phase::Up => {
                         if drag.data != 2.0 {
@@ -622,7 +736,6 @@ impl<'a> Flow<'a> {
                 }));
             wrapper.children.insert(0, ground);
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
-            let pan = (pan_x, pan_y);
             wrapper = wrapper.on_wheel_handler(WheelHandler::from_erased(move |s, ev: WheelEvent, tx| {
                 let Some((min_x, min_y)) = bounds else { return false };
                 let can_x = min_x < 0.0;
@@ -630,20 +743,77 @@ impl<'a> Flow<'a> {
                 if !can_x && !can_y {
                     return false;
                 }
-                // `WheelEvent` says how far the content moves, the opposite sign of `deltaX` in a browser.
-                let nx = if can_x { (pan.0 + ev.dx).clamp(min_x, 0.0) } else { pan.0 };
-                let ny = if can_y { (pan.1 + ev.dy).clamp(min_y, 0.0) } else { pan.1 };
-                if nx != pan.0 || ny != pan.1 {
+                let now = ev.time.unwrap_or_else(|| tx.clock());
+                let trackpad = ev.precise && !ev.notch && !ev.touch;
+                if ev.phase == GesturePhase::Ended {
                     let ui = lens(s);
-                    let mem = ui.flow.entry(key.clone()).or_default();
-                    if mem.pan != (nx, ny) {
-                        mem.pan = (nx, ny);
-                    } else {
-                        tx.live_only();
+                    let Some(mem) = ui.flow.get_mut(&key) else {
+                        return false;
+                    };
+                    if ev.cancelled {
+                        if mem.coasting || mem.vel != (0.0, 0.0) {
+                            mem.vel = (0.0, 0.0);
+                            mem.coasting = false;
+                            tx.live_only();
+                            return true;
+                        }
+                        return false;
                     }
-                } else {
-                    tx.live_only();
+                    if trackpad && !ev.momentum && mem.vel.0.hypot(mem.vel.1) > 40.0 && now - mem.last_wheel_at < 0.12 {
+                        mem.coasting = true;
+                        mem.last_coast_at = now;
+                        let (_, _, vf, hf) = mem.metrics.get();
+                        mem.metrics.set((min_x, min_y, vf, hf));
+                        tx.wake_after(Duration::ZERO);
+                        tx.live_only();
+                        return true;
+                    }
+                    return false;
                 }
+                let (dx, dy) = if ev.mods.shift && ev.dx == 0.0 { (ev.dy, 0.0) } else { (ev.dx, ev.dy) };
+                if (!can_x || dx == 0.0) && (!can_y || dy == 0.0) {
+                    return false;
+                }
+                if (!can_y && dy.abs() > dx.abs()) || (!can_x && dx.abs() > dy.abs()) {
+                    return false;
+                }
+                let ui = lens(s);
+                let (old_pan, was_coasting) = ui.flow.get(&key).map_or(((0.0, 0.0), false), |mem| {
+                    ((mem.pan.0.clamp(min_x, 0.0), mem.pan.1.clamp(min_y, 0.0)), mem.coasting)
+                });
+                // `WheelEvent` says how far the content moves, the opposite sign of `deltaX` in a browser.
+                let nx = if can_x { (old_pan.0 + dx).clamp(min_x, 0.0) } else { old_pan.0 };
+                let ny = if can_y { (old_pan.1 + dy).clamp(min_y, 0.0) } else { old_pan.1 };
+                if (nx - old_pan.0).abs() <= 0.0001 && (ny - old_pan.1).abs() <= 0.0001 && !was_coasting {
+                    return false;
+                }
+                let mem = ui.flow.entry(key.clone()).or_default();
+                let (_, _, vf, hf) = mem.metrics.get();
+                mem.metrics.set((min_x, min_y, vf, hf));
+                if trackpad && !ev.momentum {
+                    mem.coasting = false;
+                    let dt = now - mem.last_wheel_at;
+                    if ev.phase == GesturePhase::Began || dt >= 0.12 || dt <= 0.0 {
+                        mem.vel = (0.0, 0.0);
+                    } else {
+                        let dt_f = dt.max(0.004) as f32;
+                        let moved_x = nx - old_pan.0;
+                        let moved_y = ny - old_pan.1;
+                        let rvx = if can_x { (moved_x / dt_f).clamp(-4000.0, 4000.0) } else { 0.0 };
+                        let rvy = if can_y { (moved_y / dt_f).clamp(-4000.0, 4000.0) } else { 0.0 };
+                        mem.vel = (
+                            (mem.vel.0 * 0.4 + rvx * 0.6).clamp(-4000.0, 4000.0),
+                            (mem.vel.1 * 0.4 + rvy * 0.6).clamp(-4000.0, 4000.0),
+                        );
+                    }
+                    mem.last_wheel_at = now;
+                } else {
+                    mem.coasting = false;
+                    mem.vel = (0.0, 0.0);
+                }
+                mem.pan = (nx, ny);
+                mem.sync_live();
+                tx.live_only();
                 true
             }));
         }
@@ -663,15 +833,23 @@ impl<'a> Flow<'a> {
             };
             let mut tracks = Vec::new();
             let opacity = if mem.hover { 1.0 } else { 0.0 };
+            let vfrac = if bounds_y < 0.0 { thumb_h / 100.0 } else { 0.0 };
+            let hfrac = if bounds_x < 0.0 { thumb_w / 100.0 } else { 0.0 };
+            let flow_mem = self.ui.flow.get(&self.key);
+            if let Some(m) = flow_mem {
+                m.metrics.set((bounds_x, bounds_y, vfrac, hfrac));
+                m.sync_live();
+            }
             if bounds_y < 0.0 {
-                let pct = (pan_y / bounds_y) * (100.0 - thumb_h);
                 let thumb = el()
                     .key(format!("{}-vthumb", self.key))
-                    .absolute_frac(0.0, pct / 100.0)
+                    .absolute(0.0, 0.0)
                     .w_full()
-                    .h_frac(thumb_h / 100.0)
+                    .h_frac(vfrac)
                     .radius(3.0)
                     .fill(k.fill);
+                let thumb = if let Some(m) = flow_mem { thumb.live_offset(&m.live_vthumb) } else { thumb };
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                 let track = el()
                     .key(format!("{}-vtrack", self.key))
                     .pin(None, Some(4.0), Some(4.0), Some(4.0))
@@ -679,18 +857,26 @@ impl<'a> Flow<'a> {
                     .radius(3.0)
                     .fill(fade(k.hairline, 0.5))
                     .opacity(opacity)
+                    .chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                        let ui = lens(s);
+                        let mem = ui.flow.entry(key.clone()).or_default();
+                        mem.vtrack_h = rect[3];
+                        mem.sync_live();
+                        tx.live_only();
+                    }))
                     .child(thumb);
                 tracks.push(track);
             }
             if bounds_x < 0.0 {
-                let pct = (pan_x / bounds_x) * (100.0 - thumb_w);
                 let thumb = el()
                     .key(format!("{}-hthumb", self.key))
-                    .absolute_frac(pct / 100.0, 0.0)
+                    .absolute(0.0, 0.0)
                     .h_full()
-                    .w_frac(thumb_w / 100.0)
+                    .w_frac(hfrac)
                     .radius(3.0)
                     .fill(k.fill);
+                let thumb = if let Some(m) = flow_mem { thumb.live_offset(&m.live_hthumb) } else { thumb };
+                let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
                 let track = el()
                     .key(format!("{}-htrack", self.key))
                     .pin(Some(4.0), None, Some(4.0), Some(4.0))
@@ -698,12 +884,24 @@ impl<'a> Flow<'a> {
                     .radius(3.0)
                     .fill(fade(k.hairline, 0.5))
                     .opacity(opacity)
+                    .chain_on_layout_handler(LayoutHandler::from_erased(move |s, rect, tx| {
+                        let ui = lens(s);
+                        let mem = ui.flow.entry(key.clone()).or_default();
+                        mem.htrack_w = rect[2];
+                        mem.sync_live();
+                        tx.live_only();
+                    }))
                     .child(thumb);
                 tracks.push(track);
             }
             layer.push(
                 el().absolute(0.0, 0.0).w_full().h_full().instant_changes().inert().a11y_hidden().children(tracks),
             );
+        } else if let Some(m) = self.ui.flow.get(&self.key)
+            && mem.wrapper.is_some()
+        {
+            m.metrics.set((bounds_x, bounds_y, 0.0, 0.0));
+            m.sync_live();
         }
 
         wrapper

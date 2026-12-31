@@ -1523,10 +1523,8 @@ impl<'a> Popover<'a> {
         trigger = trigger.chain_on_layout_handler(LayoutHandler::from_erased({
             let (lens, key) = (Rc::clone(&self.ui.lens), self.key.clone());
             move |s, rect, tx| {
-                let changed = lens(s).popups.set_trigger_rect(&key, rect);
-                if !open || !changed {
-                    tx.live_only();
-                }
+                lens(s).popups.set_trigger_rect(&key, rect);
+                tx.live_only();
             }
         }));
         let margin = if self.fit { 4.5 } else { 5.0 };
@@ -1712,8 +1710,8 @@ pub(crate) struct PopupState {
     gates: HashMap<String, HoverGate>,
     /// The trigger's and the panel's rects of each popup.
     rects: HashMap<String, [[f32; 4]; 2]>,
-    /// The committed pixel-snapped gap for each popup, keyed by `(side, base_gap, snapped_gap)`.
-    committed_gaps: HashMap<String, (Side, f32, f32)>,
+    /// The committed pixel-snapped gap for each popup, keyed by `(side, base_gap, [pw, ph], snapped_gap)`.
+    committed_gaps: HashMap<String, (Side, f32, [f32; 2], f32)>,
     /// The pointer on its way from a trigger to the popup that hovering opened.
     bridge: Option<Bridge>,
     /// Where the pointer was last seen.
@@ -1844,8 +1842,8 @@ impl PopupState {
         self.committed_gaps
             .get(key)
             .copied()
-            .filter(|&(s, g, _)| s == side && (g - gap).abs() < 0.001)
-            .map_or(gap, |(_, _, wg)| wg)
+            .filter(|&(s, g, _, _)| s == side && (g - gap).abs() < 0.001)
+            .map_or(gap, |(_, _, _, wg)| wg)
     }
 
     /// Records where the popup with `key` landed.
@@ -1864,18 +1862,21 @@ impl PopupState {
         rects: [[f32; 4]; 2],
     ) -> bool {
         let old_covers = self.covers_anchor(&key, side);
+        let [_, _, pw, ph] = rects[1];
         let old_gap = self
             .committed_gaps
             .get(&key)
             .copied()
-            .filter(|&(s, g, _)| s == side && (g - gap).abs() < 0.001)
-            .map(|(_, _, wg)| wg);
+            .filter(|&(s, g, [old_pw, old_ph], _)| {
+                s == side && (g - gap).abs() < 0.001 && (old_pw - pw).abs() < 0.01 && (old_ph - ph).abs() < 0.01
+            })
+            .map(|(_, _, _, wg)| wg);
         let mut changed = false;
         self.rects.insert(key.clone(), rects);
         let new_covers = covers(rects[0], rects[1], side);
-        let new_gap = compute_whole_gap(rects, side, gap);
-        if old_covers != new_covers || old_gap.is_none_or(|old| (old - new_gap).abs() > 0.001) {
-            self.committed_gaps.insert(key.clone(), (side, gap, new_gap));
+        if old_covers != new_covers || old_gap.is_none() {
+            let new_gap = compute_whole_gap(rects, side, gap);
+            self.committed_gaps.insert(key.clone(), (side, gap, [pw, ph], new_gap));
             changed = true;
         }
         let arrow_changed =

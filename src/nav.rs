@@ -268,7 +268,7 @@ impl<'a> Tabs<'a> {
             .shrink()
             .scroll_margin(48.0)
             .scroll_mouse_drag(true)
-            .overscroll_behavior_x(OverscrollBehavior::None)
+            .overscroll_behavior_x(OverscrollBehavior::Contain)
             .cursor(if overflow { Cursor::Grab } else { Cursor::Default });
         if self.underline {
             view = view.h(root_h - 1.0);
@@ -278,42 +278,41 @@ impl<'a> Tabs<'a> {
         let ui_lens = Rc::clone(&self.ui.lens);
         let st_key = self.key.clone();
         view = view.on_scroll_offset_handler(move |mut s: StateAccess, pos: ScrollPos, tx: &mut Tx| {
-            let (offset, max, viewport) = (pos.offset[0], pos.max[0], pos.viewport[0]);
+            let max = pos.max[0].max(0.0);
+            let offset = pos.offset[0].clamp(0.0, max);
+            let viewport = pos.viewport[0];
             let overflowing = max > 1.0;
             let start = offset > 1.0;
             let end = max - offset > 1.0;
+            let fade_left = if overflowing { offset.clamp(0.0, 48.0) } else { 0.0 };
+            let fade_right = if overflowing { (max - offset).clamp(0.0, 48.0) } else { 0.0 };
             let ui = ui_lens(s.reborrow());
-            let same = ui.tabs.get(&st_key).is_some_and(|state| {
-                state.overflowing == overflowing
-                    && state.start == start
-                    && state.end == end
-                    && (state.offset - offset).abs() <= 0.01
-                    && (state.max - max).abs() <= 0.01
-                    && (state.viewport - viewport).abs() <= 0.01
+            let (same_visual, flags_changed) = ui.tabs.get(&st_key).map_or((false, false), |state| {
+                let flags = state.overflowing != overflowing || state.start != start || state.end != end;
+                let same = !flags
+                    && (state.fade_left - fade_left).abs() <= 0.01
+                    && (state.fade_right - fade_right).abs() <= 0.01;
+                (same, flags)
             });
-            if same {
+            let state = ui.tabs.entry(st_key.clone()).or_default();
+            state.overflowing = overflowing;
+            state.start = start;
+            state.end = end;
+            state.offset = offset;
+            state.max = max;
+            state.viewport = viewport;
+            if same_visual {
                 tx.live_only();
             } else {
-                let flags = ui
-                    .tabs
-                    .get(&st_key)
-                    .is_some_and(|state| state.overflowing != overflowing || state.start != start || state.end != end);
-                if flags {
+                state.fade_left = fade_left;
+                state.fade_right = fade_right;
+                if flags_changed {
                     tx.animated();
                 }
-                let state = ui.tabs.entry(st_key.clone()).or_default();
-                state.overflowing = overflowing;
-                state.start = start;
-                state.end = end;
-                state.offset = offset;
-                state.max = max;
-                state.viewport = viewport;
             }
         });
         if overflow {
-            let left = scroll.offset.clamp(0.0, 48.0);
-            let right = (scroll.max - scroll.offset).clamp(0.0, 48.0);
-            view = view.clip_fade_x_linear(left, right);
+            view = view.clip_fade_x_linear(scroll.fade_left, scroll.fade_right);
         }
         let view = view.child(content);
         if self.underline {
@@ -424,8 +423,9 @@ fn scroll_button(
                 .map(|state| (state.viewport, state.widths.clone(), state.offset, state.max))
                 .unwrap_or_default();
             let distance = tabs_scroll_size(viewport, &widths);
+            let offset = offset.clamp(0.0, max.max(0.0));
             let target = if left { (offset - distance).max(0.0) } else { offset + distance };
-            let target = target.clamp(0.0, max);
+            let target = target.clamp(0.0, max.max(0.0));
             smooth_scroll_axis(view_key.clone(), 0, target, tx);
         }));
     if left {

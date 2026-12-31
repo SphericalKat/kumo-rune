@@ -581,14 +581,24 @@ fn demo_code(s: &State, key: &str, snippet: &source::Snippet, k: &Theme) -> El {
             Code::new(code.as_str()).lang(CodeLang::Rust).show_copy_button(true).copies(&s.ui, key).build(k);
         // A finger cannot hover, so the button always shows where the window is narrow.
         if s.window.get().0 < LG
-            && let Some(copy) = block.children.pop()
+            && let Some(mut copy) = block.children.pop()
         {
-            block = block.child(copy.group_opacity(1.0, 1.0));
+            always_show_group_opacity(&mut copy);
+            block = block.child(copy);
         }
         let round = if i == last { 8.0 } else { 0.0 };
         block.corners([0.0, 0.0, round, round]).border_sides([0.0, 1.0, 1.0, 1.0], k.hairline).border_layout()
     });
     col().w_full().children(blocks)
+}
+
+fn always_show_group_opacity(e: &mut El) {
+    if e.vis.cold.get().is_some_and(|c| c.group_opacity.is_some()) {
+        e.vis.cold_mut().group_opacity = Some([1.0, 1.0]);
+    }
+    for child in &mut e.children {
+        always_show_group_opacity(child);
+    }
 }
 
 fn page_body(s: &State, slug: &str, demos: Demos, k: &Theme) -> El {
